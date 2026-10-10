@@ -94,6 +94,7 @@ object AppState {
 
     /** 차량 화면 버튼 — 오늘 주행기록 엑셀을 만들어 구글 드라이브에 올린다 (휴대폰이 처리) */
     fun requestExcelUpload() {
+        android.util.Log.i("AppState", "차량 버튼: 엑셀 → 드라이브 (입장=${session != null}, 휴대폰 앱=$webAlive)")
         when {
             session == null -> carMessage("휴대폰에서 먼저 입장해 주세요")
             !webAlive -> carMessage("휴대폰에서 앱을 열어 주세요")
@@ -120,6 +121,9 @@ object AppState {
         private set
 
     private lateinit var appContext: Context
+
+    /** 앱 안 웹앱의 주행기록 (웹 IndexedDB 대신 — TripLogStore 참고) */
+    val tripLog by lazy { com.navapp.auto.phone.TripLogStore(java.io.File(appContext.filesDir, "trip_log.jsonl")) }
     private var initialized = false
 
     fun init(context: Context) {

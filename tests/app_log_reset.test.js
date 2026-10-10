@@ -24,12 +24,24 @@ function extractFunction(name){
   throw new Error(name + ' 함수의 끝을 찾지 못했습니다');
 }
 
-const FUNCS = ['downloadTodayLog', 'deleteTripEntriesUpTo', 'getAllTripEntries', 'appSave', 'gnssLogCols'];
+const FUNCS = ['downloadTodayLog', 'deleteTripEntriesUpTo', 'getAllTripEntries', 'countAllTripEntries', 'addTripEntry',
+               'appLogStore', 'appSave', 'gnssLogCols'];
 
-function makeApp(rows){
-  const app = { posts: [], store: { log: rows }, alerts: 0 };
+/**
+ * native: true 이면 Android 저장소(NavApp.logAppend …)가 있는 앱 — 기록은 app.native 에 쌓인다.
+ * 아니면 옛 앱처럼 IndexedDB(여기서는 localStorage 대체 경로)를 쓴다.
+ */
+function makeApp(rows, { native = false } = {}){
+  const app = { posts: [], store: { log: native ? [] : rows }, alerts: 0, native: native ? rows.map(r => JSON.stringify(r)) : null };
   const src = `
     const APP_MODE = true;
+    const NAV_APP = __app.native ? {
+      post(){},
+      logAppend(j){ __app.native.push(j); return true; },
+      logAll(){ return '[' + __app.native.slice().sort((a, b) => JSON.parse(a)._id.localeCompare(JSON.parse(b)._id)).join(',') + ']'; },
+      logCount(){ return __app.native.length; },
+      logDeleteUpTo(u){ const n = __app.native.length; __app.native = __app.native.filter(j => JSON.parse(j)._id > u); return n - __app.native.length; },
+    } : null;
     const K = { log: 'log' };
     function lsGet(k, d){ return __app.store[k] === undefined ? d : __app.store[k]; }
     function lsSet(k, v){ __app.store[k] = v; }
@@ -45,7 +57,7 @@ function makeApp(rows){
                    write(){ return 'QUJD'; } };
     const IDBKeyRange = { upperBound(v){ return v; } };
     ${FUNCS.map(extractFunction).join('\n')}
-    __app.api = { downloadTodayLog, deleteTripEntriesUpTo };
+    __app.api = { downloadTodayLog, deleteTripEntriesUpTo, addTripEntry, countAllTripEntries };
   `;
   vm.runInNewContext(src, { __app: app, JSON, String, Object, Promise, Date, console, Error });
   return app;
@@ -76,4 +88,21 @@ test('드라이브에 올라간 뒤 초기화 — 올리는 사이 새로 쌓인
   const app = makeApp([row('1760100000001_a'), row('1760100000002_b'), row('1760100000105_c')]);
   await app.api.deleteTripEntriesUpTo('1760100000002_b');
   assert.deepStrictEqual([...app.store.log.map(r => r._id)], ['1760100000105_c']);
+});
+
+test('Android 저장소가 있으면 IndexedDB 대신 거기에 쌓고 읽는다 (화면이 꺼져도 멈추지 않게)', async () => {
+  const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01'), row('1760099990001_a', '2026-10-09', '23:59:50')], { native: true });
+  await app.api.addTripEntry(row('1760100000300_c', '2026-10-10', '00:00:03'));
+  assert.strictEqual(await app.api.countAllTripEntries(), 3);
+  assert.strictEqual(app.store.log.length, 0);                    // IndexedDB(대체 경로)에는 안 들어간다
+  await app.api.downloadTodayLog();
+  const d = app.posts[0][1];
+  assert.strictEqual(d.resetUpTo, '1760100000300_c');
+  assert.deepStrictEqual([...app.aoa.slice(3).map(r => r[2])], ['23:59:50', '00:00:01', '00:00:03']);
+});
+
+test('Android 저장소 — 업로드 확인 뒤 upTo 까지만 지운다', async () => {
+  const app = makeApp([row('1760100000001_a'), row('1760100000002_b'), row('1760100000105_c')], { native: true });
+  await app.api.deleteTripEntriesUpTo('1760100000002_b');
+  assert.deepStrictEqual(app.native.map(j => JSON.parse(j)._id), ['1760100000105_c']);
 });

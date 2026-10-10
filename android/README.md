@@ -97,9 +97,12 @@ PC에서 시험할 때는 `python -m http.server 8000` → `adb reverse tcp:8000
 웹앱 설정 메뉴(⚙️)의 **📱 앱 상태**에서 Android 쪽 상태(음성 준비, 위치, 경로 데이터, 디버그 주행 재생)를 볼 수 있습니다.
 
 **알려진 한계**
-- **1초 주행기록:** 웹(WebView) 안에서 돕니다. 기본값이면 휴대폰 화면이 꺼질 때 WebView 렌더러가 얼어 기록·차량 버튼이 멈췄는데,
-  5단계에서 `setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)`로 막았습니다 (화면 끈 채 43초 동안 1초 타이머 44회 확인).
-  앱을 완전히 닫으면(최근 앱에서 밀어 끄기) 기록도 멈춥니다.
+- **1초 주행기록:** 기록 행은 웹(WebView)이 만들고, 저장은 **Android 파일**(`phone/TripLogStore.kt`, `files/trip_log.jsonl`)에 합니다.
+  - 휴대폰 화면이 꺼지면 WebView 렌더러가 얼어 버리던 것은 `setRendererPriorityPolicy(RENDERER_PRIORITY_IMPORTANT, false)`로 막았습니다.
+  - 그래도 페이지가 **5분 넘게 가려지면 WebView의 IndexedDB가 멈춥니다** (실측: 화면을 끈 지 5분 19초 뒤부터 저장 중단, 화면을 켜면 밀린 행이 한꺼번에 들어감).
+    JS는 계속 돌기 때문에, 저장만 Android로 옮겼습니다. 웹은 `NavApp.logAppend(json)` 등을 동기로 부릅니다.
+  - 고친 뒤 실측: 화면을 끄고 7분 — 1초 기록 끊김 없음(최대 간격 1.5초), 화면을 끈 채 엑셀 → 드라이브 업로드·리셋 성공.
+  - 앱을 완전히 닫으면(최근 앱에서 밀어 끄기) 기록도 멈춥니다.
 - **자유주행 구역:** 차량 화면에서는 안내하지 않고 "휴대폰 화면에서 진행하세요"를 표시합니다.
 - **판교·시흥과 휴대폰에서 고친 경로:** 웹앱이 휴대폰에 저장한 경로 수정과 고정경로가 없는 구간(판교·시흥)은 차량 화면에 표시되지 않습니다.
 
@@ -140,7 +143,8 @@ PC에서 시험할 때는 `python -m http.server 8000` → `adb reverse tcp:8000
 | 폴더 | 드라이브 루트의 `Torres` → `vehicleFolder("토레스 2호차") = "2호차"`. 없으면 만듦. 차량을 모르면 올리지 않음 |
 | 파일 | multipart 업로드로 새 파일. 같은 이름이 있으면 `이름 (2).xlsx` … **덮어쓰지 않음** |
 | 확인 | 올린 파일을 `files.get`으로 다시 읽어 폴더·휴지통 여부·`size`·`md5Checksum`이 휴대폰 바이트와 같아야 성공 |
-| 리셋 | 성공일 때만 웹앱 `NavAppBridge.onUploaded({upTo})` → 엑셀에 넣은 마지막 기록 `_id`까지만 IndexedDB에서 지움 |
+| 리셋 | 성공일 때만 Android가 `TripLogStore.deleteUpTo(upTo)`로 엑셀에 넣은 마지막 기록 `_id`까지만 지우고, 웹앱에 `onUploaded`로 화면 갱신을 알림 |
+| 기록 0건 | 업로드하지 않고 "주행기록 0건 — GPS가 아직 안 잡혀 …"를 휴대폰·차량 화면에 표시 (실내에서는 GPS가 안 잡힘) |
 | 순서 | 업로드는 단일 스레드에서 하나씩 (버튼을 연달아 눌러도 폴더가 두 개 생기지 않음) |
 
 Google Cloud 설정(프로젝트·OAuth 동의 화면·Android 클라이언트·비용)은 [루트 README › Google Cloud](../README.md#google-cloud--주행기록-드라이브-업로드)에 있습니다.
@@ -150,8 +154,10 @@ Google Cloud 설정(프로젝트·OAuth 동의 화면·Android 클라이언트·
   등록되지 않은 서명이면 허용 단계에서 `ApiException 8 UNREGISTERED_ON_API_CONSOLE`가 납니다.
 - **시험 (디버그 빌드):** `adb shell am start -n com.navapp.auto/.phone.WebActivity --ez driveTest true` 로 열고 입장하면,
   이름 앞에 `시험_`을 붙여 한 번 올리고 **기록은 지우지 않습니다.** 로그는 `adb logcat -s DriveUploader WebActivity`.
+- **주행 재생으로 시험 (디버그 빌드):** `adb shell am start -n com.navapp.auto/.phone.WebActivity --ez replay true` 로 열고 입장하면,
+  고른 구간을 따라 40km/h 측위를 1초마다 넣습니다(실제 GPS처럼 Android → 웹). 실내에서 기록·업로드를 시험할 때 씁니다. 시험 기록은 지우세요.
 - **단위 테스트:** `DriveApiTest` — JDK `HttpServer`로 만든 가짜 드라이브 서버에 붙여 폴더 생성·재사용, 1~4호차, 덮어쓰지 않기,
-  3MB 바이너리, MD5 손상·401 오류를 확인합니다.
+  3MB 바이너리, MD5 손상·401 오류를 확인합니다. `TripLogStoreTest` — 순서, 다시 읽기, 부분 리셋, 잘린 줄 복구, 하루치 86,400행.
 
 ## 다음 회전·음성 안내·안내 시작/종료 (3단계)
 
@@ -378,6 +384,7 @@ android/
         ├── phone/WebActivity.kt    # 휴대폰 첫 화면: 웹앱 + 앱 연결(NavApp), 저장·드라이브 업로드
         ├── phone/DriveUploader.kt  # 구글 권한 (drive.file) → DriveApi
         ├── phone/DriveApi.kt       # Drive REST v3: Torres/<n호차> 폴더, 업로드, 크기·MD5 확인
+        ├── phone/TripLogStore.kt   # 앱 안 주행기록 저장소 (웹 IndexedDB 대신, 화면이 꺼져도 동작)
         ├── phone/FileSaver.kt      # 웹앱 파일 내보내기 → 다운로드 폴더 + 공유
         └── phone/MainActivity.kt   # 앱 상태 화면 (음성·위치·경로 데이터, 디버그 주행 재생)
 ```

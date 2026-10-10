@@ -51,6 +51,8 @@ class WebActivity : Activity() {
     /** 디버그: 입장하면 드라이브 시험 업로드 한 번 (`--ez driveTest true`) — 이름 앞에 '시험_', 기록은 지우지 않는다 */
     private var driveTestPending = false
     private var driveTest = false
+    /** 디버그: 입장하면 고른 구간을 따라 주행 재생 (`--ez replay true`) — 실제 GPS 처럼 1초마다 웹에 측위가 들어간다 */
+    private var replayPending = false
     private val stateListener: () -> Unit = { pushToWeb() }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -84,6 +86,7 @@ class WebActivity : Activity() {
         // 주소(github.io)가 같아 TMAP 키가 그대로 동작하고, WebView 저장 공간은 휴대폰 브라우저와 분리돼 실사용에 영향이 없다.
         // `--ez remoteWeb true` 로 실행하면 배포된 웹앱을 그대로 연다.
         driveTestPending = debuggable() && intent?.getBooleanExtra("driveTest", false) == true
+        replayPending = debuggable() && intent?.getBooleanExtra("replay", false) == true
         val localWeb = debuggable() && intent?.getBooleanExtra("remoteWeb", false) != true
         // 웹 화면과 Android 가 반드시 같은 routes.json 을 쓴다 — 다르면 웹에서 고른 구간을 Android 가 찾지 못한다
         if (localWeb) AppState.useBundledRoutes()      // 앱에 넣은 웹앱 = 앱에 넣은 routes.json
@@ -210,6 +213,14 @@ class WebActivity : Activity() {
         fun post(type: String, json: String) {
             web.post { handle(type, runCatching { JSONObject(json) }.getOrElse { JSONObject() }) }
         }
+
+        // 주행기록 저장소 (TripLogStore) — 웹앱 IndexedDB 대신. 화면이 꺼져 있어도 바로 저장되고 바로 읽힌다.
+        // JavaBridge 스레드에서 동기로 불린다 (웹 쪽은 값을 바로 받는다).
+        @JavascriptInterface fun logAppend(json: String): Boolean = runCatching { AppState.tripLog.append(json) }.getOrDefault(false)
+        @JavascriptInterface fun logAll(): String = runCatching { AppState.tripLog.allJson() }.getOrDefault("[]")
+        @JavascriptInterface fun logCount(): Int = runCatching { AppState.tripLog.count() }.getOrDefault(0)
+        @JavascriptInterface fun logDeleteUpTo(upTo: String): Int = runCatching { AppState.tripLog.deleteUpTo(upTo) }.getOrDefault(0)
+        @JavascriptInterface fun logClear() { runCatching { AppState.tripLog.clear() } }
     }
 
     private fun handle(type: String, d: JSONObject) {
@@ -227,6 +238,11 @@ class WebActivity : Activity() {
                 // 웹 화면과 앱의 처음 상태를 맞춘다
                 lastGuidance = null; lastVoice = null
                 pushToWeb()
+                if (replayPending) {
+                    replayPending = false
+                    // 웹이 고른 구간(select)이 먼저 처리되도록 한 박자 늦춘다
+                    web.postDelayed({ if (AppState.selection != null) AppState.replay.start(40.0) }, 2000)
+                }
                 if (driveTestPending) {
                     driveTestPending = false
                     driveTest = true; uploadFromCar = true
@@ -266,7 +282,10 @@ class WebActivity : Activity() {
         uploadFromCar = false; driveTest = false
         val name = (if (test) "시험_" else "") + d.optString("name", "파일")
         if (d.optBoolean("empty")) {
-            val msg = "오늘 기록된 주행 데이터가 아직 없습니다"
+            // 업로드 실패로 오해하지 않게 — 올릴 기록 자체가 없다는 것과 그 이유(GPS)를 같이 알린다
+            val msg = if (AppState.location == null) "주행기록 0건 — GPS가 아직 안 잡혀 올릴 파일이 없습니다 (실외에서 1초마다 기록)"
+                      else "주행기록 0건 — 올릴 파일이 없습니다 (입장 후 1초마다 기록)"
+            Log.i(TAG, "저장 요청: 기록 없음 (GPS ${if (AppState.location == null) "없음" else "있음"})")
             Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             if (fromCar) AppState.carMessage(msg)
             return
@@ -294,7 +313,12 @@ class WebActivity : Activity() {
                 return
             }
             DriveUploader.upload(this, name, mime, bytes, vehicle) { ok, msg ->
-                if (ok && resetUpTo != null) call("onUploaded", JSONObject().put("upTo", resetUpTo))
+                if (ok && resetUpTo != null) {
+                    // 리셋은 Android 가 직접 한다 — 웹이 가려져 있어도 바로 지워진다. 웹에는 화면 갱신만 알린다
+                    val n = runCatching { AppState.tripLog.deleteUpTo(resetUpTo) }.getOrDefault(0)
+                    Log.i(TAG, "기록 리셋: ${n}건 (~$resetUpTo)")
+                    call("onUploaded", JSONObject().put("upTo", resetUpTo))
+                }
                 val text = if (ok && resetUpTo != null) "$msg — 기록을 초기화했습니다" else msg
                 Toast.makeText(this, text, Toast.LENGTH_LONG).show()
                 AppState.carMessage(text)

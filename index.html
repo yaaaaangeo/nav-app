@@ -1446,6 +1446,15 @@ function appPostSelection(){
   });
 }
 
+/**
+ * 앱 안 주행기록 저장소 — 있으면 IndexedDB 대신 Android 파일에 쌓는다 (NavApp.logAppend / logAll / logCount / logDeleteUpTo / logClear).
+ * WebView 는 화면이 5분 넘게 가려지면 IndexedDB 가 멈춰, 1초 기록이 메모리에만 쌓이고 차량 버튼으로 엑셀도 못 만든다.
+ * 옛 앱(이 함수가 없는 버전)이면 지금처럼 IndexedDB 를 쓴다.
+ */
+function appLogStore(){
+  return (NAV_APP && typeof NAV_APP.logAppend === 'function') ? NAV_APP : null;
+}
+
 /** 파일 저장 — 앱 안에서는 Android 가 휴대폰 다운로드 폴더에 저장한다 */
 function appSave(name, mime, base64, extra){
   appPost('save', Object.assign({ name: name, mime: mime, base64: base64 }, extra || {}));
@@ -3156,12 +3165,18 @@ function renderTrafficState(){
 /* ── 날씨 (Open-Meteo · API 키 불필요, CORS 허용) ──
    강수량(mm)·운량(%) 실측치를 weather_code보다 우선 적용한다.
    code는 안개처럼 강수·운량만으로 못 잡는 경우의 보조 판정에만 쓴다. */
-let _cachedWeather = null, _weatherFetchedAt = 0;
+let _cachedWeather = null, _weatherFetchedAt = 0, _weatherInFlight = null;
 const WEATHER_CACHE_MS = 5 * 60 * 1000;
 
-async function fetchWeather(lat, lng){
+/** 받는 중이면 그 요청을 같이 기다린다 — 1초 기록마다 요청이 새로 나가지 않게 */
+function fetchWeather(lat, lng){
+  if (_cachedWeather && Date.now() - _weatherFetchedAt < WEATHER_CACHE_MS) return Promise.resolve(_cachedWeather);
+  if (!_weatherInFlight) _weatherInFlight = fetchWeatherNow(lat, lng).finally(() => { _weatherInFlight = null; });
+  return _weatherInFlight;
+}
+
+async function fetchWeatherNow(lat, lng){
   const now = Date.now();
-  if (_cachedWeather && now - _weatherFetchedAt < WEATHER_CACHE_MS) return _cachedWeather;
   try {
     const ctl = new AbortController();
     const to = setTimeout(() => ctl.abort(), 6000);
@@ -3269,6 +3284,10 @@ function openTripDB(){
 }
 
 async function addTripEntry(entry){
+  const app = appLogStore();
+  if (app){
+    try { if (app.logAppend(JSON.stringify(entry))) return; } catch (e){ console.warn('앱 기록 저장 실패 → IndexedDB:', e); }
+  }
   try {
     const db = await openTripDB();
     await new Promise((res, rej) => {
@@ -3341,6 +3360,8 @@ async function deleteTripEntriesByDate(date){
 
 /** 남아 있는 모든 기록 (앱: 날짜와 무관하게 마지막 초기화 이후 전부 내보낸다) */
 async function getAllTripEntries(){
+  const app = appLogStore();
+  if (app) return JSON.parse(app.logAll());
   try {
     const db = await openTripDB();
     return await new Promise((res, rej) => {
@@ -3354,6 +3375,8 @@ async function getAllTripEntries(){
 }
 
 async function countAllTripEntries(){
+  const app = appLogStore();
+  if (app) return app.logCount();
   try {
     const db = await openTripDB();
     return await new Promise((res, rej) => {
@@ -3366,8 +3389,41 @@ async function countAllTripEntries(){
   }
 }
 
+/**
+ * 앱 저장소가 생기기 전 IndexedDB 에 쌓인 기록을 앱 저장소로 옮긴다 — 입장할 때(화면이 켜져 있을 때) 한 번.
+ * 옮긴 것만 IndexedDB 에서 지운다.
+ */
+async function migrateTripEntriesToApp(){
+  const app = appLogStore();
+  if (!app || !('indexedDB' in window)) return 0;
+  try {
+    const db = await openTripDB();
+    const rows = await new Promise((res, rej) => {
+      const req = db.transaction(TRIP_STORE, 'readonly').objectStore(TRIP_STORE).getAll();
+      req.onsuccess = () => res(req.result || []);
+      req.onerror   = () => rej(req.error);
+    });
+    const moved = rows.filter(r => r && r._id && app.logAppend(JSON.stringify(r))).map(r => r._id);
+    if (moved.length){
+      await new Promise((res, rej) => {
+        const tx = db.transaction(TRIP_STORE, 'readwrite');
+        const st = tx.objectStore(TRIP_STORE);
+        moved.forEach(id => st.delete(id));
+        tx.oncomplete = res;
+        tx.onerror = () => rej(tx.error);
+      });
+    }
+    return moved.length;
+  } catch (e){
+    console.warn('기록 옮기기 실패:', e);
+    return 0;
+  }
+}
+
 /** _id 가 upTo 이하인 기록을 지운다 (_id 는 '밀리초_난수' — 문자열 순서 = 기록 순서) */
 async function deleteTripEntriesUpTo(upTo){
+  const app = appLogStore();
+  if (app){ app.logDeleteUpTo(upTo); return; }
   try {
     const db = await openTripDB();
     await new Promise((res, rej) => {
@@ -3946,7 +4002,11 @@ async function logGpsSnapshot(){
     time     : nowHM(now),
     pos      : lastPos[0].toFixed(5) + ', ' + lastPos[1].toFixed(5),
     roadType : classifyRoadType(lg && lg.road),
-    weather  : await fetchWeather(lastPos[0], lastPos[1]).catch(() => _cachedWeather || '—'),
+    // 날씨를 기다리느라 1초 기록이 밀리지 않게 — 지난 값이 있으면 바로 쓰고, 새로 받는 것은 뒤에서 한다
+    // (화면이 꺼진 WebView 는 타이머가 늦어져 6초 시간 제한도 늦게 걸린다)
+    weather  : _cachedWeather
+      ? (fetchWeather(lastPos[0], lastPos[1]).catch(() => {}), _cachedWeather)
+      : await fetchWeather(lastPos[0], lastPos[1]).catch(() => '—'),
     timeOfDay: getTimeOfDay(now),
     place    : getLocationLabel(),
     // ITS 연동 대신 사용자가 골라둔 값. 고르지 않았으면 (미측정) placeholder.
@@ -4065,6 +4125,17 @@ async function downloadTodayLog(){
 }
 
 async function clearTodayLog(){
+  const app = appLogStore();
+  if (app){
+    // 앱 안에서는 날짜가 아니라 '마지막 업로드 이후'로 쌓으므로 남은 기록 전부를 지운다
+    const n = app.logCount();
+    if (!n){ toast('남은 기록이 없습니다'); return; }
+    if (!confirm('드라이브에 올리지 않은 기록 ' + n + '건을 모두 삭제할까요?')) return;
+    app.logClear();
+    renderLogCount();
+    toast('기록을 삭제했습니다');
+    return;
+  }
   const today = todayKey();
   const cnt = (await getTripEntriesByDate(today)).length;
   if (!cnt){ toast('오늘 기록이 없습니다'); return; }
@@ -5909,6 +5980,7 @@ async function enterApp(){
   // routes.json(Ver.2 경로 원본)과 SDK를 함께 준비한다.
   const routesReady = loadRoutesJson();
   loadGnssZones();   // GNSS 수신 불량 예상 구역 — 다 읽기 전 기록 행은 '판정 불가'로 남는다
+  migrateTripEntriesToApp().then(n => { if (n) renderLogCount(); });
 
   // 지도 로딩과 무관하게 시나리오 UI를 먼저 띄운다.
   restoringCheckpoint = true;
