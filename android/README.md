@@ -71,8 +71,11 @@ DHU를 켜 두고 누르면 차량 화면에서 진행률과 자동 전환을 �
 
 | 빌드 | 띄우는 주소 |
 |---|---|
-| 배포 빌드 | `https://yaaaaangeo.github.io/nav-app/` (실사용) |
-| 디버그 빌드 | `https://yaaaaangeo.github.io/nav-app-tmapv3-test/` (시험 저장소) |
+| 배포 빌드 | `https://yaaaaangeo.github.io/nav-app/` (실사용) — GitHub Pages가 내보내는 브랜치의 웹앱 |
+| 디버그 빌드 | `https://yaaaaangeo.github.io/nav-app-tmapv3-test/` 주소로 열되, **페이지는 APK에 넣은 저장소 `index.html`·`routes.json`·`gnss_zones.json`·`hd_roads.json`** 을 보여 줌 (배포 전 웹앱 시험용. 주소가 같아 TMAP 키가 그대로 동작) |
+
+- 디버그 빌드에서 배포된 웹앱을 그대로 열려면 `--ez remoteWeb true` 를 붙입니다.
+- **배포 빌드는 Pages의 웹앱이 Ver.4여야** 앱 연결(차량 화면 연동·Android 기록 저장소)이 동작합니다. Ver.3 웹앱이면 휴대폰 화면만 보입니다.
 
 디버그 빌드는 `adb shell am start -n com.navapp.auto/.phone.WebActivity --es webUrl <주소>`로 띄우는 주소를 바꿀 수 있습니다.
 PC에서 시험할 때는 `python -m http.server 8000` → `adb reverse tcp:8000 tcp:8000` → `--es webUrl http://localhost:8000/` 순서로 합니다.
@@ -258,7 +261,7 @@ TMAP 키는 차량 화면에서 쓸 수 없고(웹 도메인 제한·Android Aut
 
 휴대폰 웹앱과 Android 앱은 저장소를 자동으로 공유하지 않습니다.
 
-1. **빌드 포함본 (기본)** — 빌드할 때 저장소 루트의 `routes.json`과 `hd_roads.json`을 APK `assets`로 복사합니다
+1. **빌드 포함본 (기본)** — 빌드할 때 저장소 루트의 `routes.json`·`hd_roads.json`·`gnss_zones.json`·`index.html`을 APK `assets`로 복사합니다
    (`app/build.gradle.kts`의 `copyRouteData`). 파일이 바뀌면 **다시 빌드하고 설치**해야 반영됩니다.
 2. **휴대폰에서 가져오기** — 앱 화면의 "routes.json 가져오기"로 파일을 고르면, 내용을 검사한 뒤 앱 내부 저장소에 복사해 1번보다 먼저 씁니다.
    "빌드 포함본으로 되돌리기"로 되돌릴 수 있습니다.
@@ -308,6 +311,9 @@ cd android
 
 ## DHU(Desktop Head Unit)로 차량 화면 테스트
 
+> 간단히: 휴대폰에서 헤드 유닛 서버를 켜고 USB로 연결한 뒤 `android/run-dhu.bat`을 더블클릭하면
+> SDK 위치를 찾아 `adb forward tcp:5277 tcp:5277`과 DHU 실행까지 해 줍니다. 아래는 수동 절차입니다.
+
 1. Android Studio ▸ SDK Manager ▸ SDK Tools ▸ **Android Auto Desktop Head Unit Emulator**를 설치합니다
    (`<SDK>/extras/google/auto/`).
 2. 휴대폰에서 Android Auto 개발자 모드를 켭니다. 갤럭시는 설정 ▸ 연결된 기기 ▸ Android Auto ▸ 맨 아래 **버전**을 10번 탭합니다.
@@ -350,7 +356,7 @@ Android Auto 개발자 설정의 "알 수 없는 출처" 허용은 미디어·�
 
 ```
 android/
-├── app/build.gradle.kts            # routes.json·hd_roads.json → assets 복사 (copyRouteData)
+├── app/build.gradle.kts            # routes.json·hd_roads.json·gnss_zones.json·index.html → assets 복사 (copyRouteData), 키(BuildConfig)
 └── app/src/main/
     ├── AndroidManifest.xml         # NAVIGATION 카테고리, NAVIGATION_TEMPLATES, ACCESS_SURFACE, 위치 FGS
     ├── res/xml/automotive_app_desc.xml

@@ -57,8 +57,9 @@ dependencies {
 }
 
 /*
- * routes.json · hd_roads.json 전달 (1단계)
- * ── 저장소 루트의 두 파일을 빌드할 때 APK assets 로 복사한다. 앱은 실행 중에 저장소를 읽지 않는다.
+ * routes.json · hd_roads.json · gnss_zones.json · index.html 전달
+ * ── 저장소 루트의 파일들을 빌드할 때 APK assets 로 복사한다. 앱은 실행 중에 저장소를 읽지 않는다.
+ *    (index.html 은 디버그 빌드가 배포 전 웹앱을 보여 줄 때 쓴다)
  *    파일이 바뀌면 다시 빌드·설치해야 반영된다 (또는 휴대폰 앱의 "routes.json 가져오기").
  */
 abstract class CopyRouteData : DefaultTask() {
