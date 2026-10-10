@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nav-app-v3-tmap-20260918-vector';   // v3.1 Tmapv3 지도 전환 — 이름을 바꿔 옛 캐시를 비운다
+const CACHE_NAME = 'nav-app-v4-20261010';   // v4.0 — 이름을 바꿔 옛 캐시를 비운다
 const APP_SHELL = ['./', './index.html', './manifest.json'];
 
 function dataCacheKey(request) {
@@ -41,8 +41,9 @@ self.addEventListener('fetch', event => {
   // TMAP API / SDK 응답은 절대 캐시하지 않는다 (경로·교통정보는 항상 최신이어야 함).
   if (url.hostname.endsWith('openapi.sk.com')) return;
 
-  // 경로·도로 원본은 갱신이 잦아 네트워크를 먼저 본다 (오프라인이면 캐시로 폴백).
-  if (url.pathname.endsWith('/routes.json') || url.pathname.endsWith('/hd_roads.json')) {
+  // 경로·도로 원본·GNSS 예상 구역은 갱신이 잦아 네트워크를 먼저 본다 (오프라인이면 캐시로 폴백).
+  if (url.pathname.endsWith('/routes.json') || url.pathname.endsWith('/hd_roads.json') ||
+      url.pathname.endsWith('/gnss_zones.json')) {
     event.respondWith((async () => {
       const cacheKey = dataCacheKey(request);
       try {

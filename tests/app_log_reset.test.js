@@ -1,0 +1,79 @@
+/*
+ * 앱 안 주행기록 — 입장부터 쌓고, 드라이브에 올라가면 초기화한다
+ * 실행: node --test tests/*.test.js
+ *
+ * index.html 의 downloadTodayLog / deleteTripEntriesUpTo 를 잘라 와서 돌린다.
+ * IndexedDB 는 없는 환경이라 localStorage 대체 경로로 확인한다 (지우는 범위 규칙은 같다).
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const HTML = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+
+function extractFunction(name){
+  const m = HTML.match(new RegExp('(async\\s+)?function ' + name + '\\s*\\('));
+  assert.ok(m, name + ' 함수를 찾지 못했습니다');
+  let depth = 0;
+  for (let i = HTML.indexOf('{', m.index); i < HTML.length; i++){
+    if (HTML[i] === '{') depth++;
+    else if (HTML[i] === '}' && --depth === 0) return HTML.slice(m.index, i + 1);
+  }
+  throw new Error(name + ' 함수의 끝을 찾지 못했습니다');
+}
+
+const FUNCS = ['downloadTodayLog', 'deleteTripEntriesUpTo', 'getAllTripEntries', 'appSave', 'gnssLogCols'];
+
+function makeApp(rows){
+  const app = { posts: [], store: { log: rows }, alerts: 0 };
+  const src = `
+    const APP_MODE = true;
+    const K = { log: 'log' };
+    function lsGet(k, d){ return __app.store[k] === undefined ? d : __app.store[k]; }
+    function lsSet(k, v){ __app.store[k] = v; }
+    function openTripDB(){ return Promise.reject(new Error('IndexedDB 미지원')); }
+    function appPost(type, payload){ __app.posts.push([type, payload]); }
+    function todayKey(){ return '2026-10-10'; }
+    function getTripEntriesByDate(){ throw new Error('앱에서는 날짜별로 읽지 않는다'); }
+    function alert(){ __app.alerts++; }
+    const sessionStorage = { getItem(){ return '09:00'; } };
+    const vehicle = '토레스 2호차', user = '홍길동', TRAFFIC_PLACEHOLDER = '(미측정)';
+    const GNSS_LOG_HEADERS = [];
+    const XLSX = { utils: { aoa_to_sheet(a){ __app.aoa = a; return {}; }, book_new(){ return {}; }, book_append_sheet(){} },
+                   write(){ return 'QUJD'; } };
+    const IDBKeyRange = { upperBound(v){ return v; } };
+    ${FUNCS.map(extractFunction).join('\n')}
+    __app.api = { downloadTodayLog, deleteTripEntriesUpTo };
+  `;
+  vm.runInNewContext(src, { __app: app, JSON, String, Object, Promise, Date, console, Error });
+  return app;
+}
+
+const row = (id, date, time) => ({ _id: id, type: 'gps', date, time, pos: '37.5, 127.0' });
+
+test('앱 안: 엑셀은 날짜와 무관하게 마지막 초기화 이후 기록 전부, 기록 순서대로', async () => {
+  const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01'), row('1760099990001_a', '2026-10-09', '23:59:50')]);
+  await app.api.downloadTodayLog();
+  const [type, d] = app.posts[0];
+  assert.strictEqual(type, 'save');
+  assert.match(d.name, /^주행기록_2026-10-10_\d{4}\.xlsx$/);   // 시각이 붙어 드라이브에서 덮어쓰지 않는다
+  assert.strictEqual(d.resetUpTo, '1760100000002_b');           // 마지막 행까지 초기화
+  assert.strictEqual(d.vehicle, '토레스 2호차');                  // 드라이브 폴더 = 입장한 차량
+  const dataRows = app.aoa.slice(3);
+  assert.deepStrictEqual([...dataRows.map(r => r[1])], ['2026-10-09', '2026-10-10']);
+});
+
+test('앱 안: 기록이 없으면 알림 창 대신 앱에 알린다 (차량 화면에 표시)', async () => {
+  const app = makeApp([]);
+  await app.api.downloadTodayLog();
+  assert.strictEqual(app.alerts, 0);
+  assert.strictEqual(app.posts[0][1].empty, true);
+});
+
+test('드라이브에 올라간 뒤 초기화 — 올리는 사이 새로 쌓인 기록은 남긴다', async () => {
+  const app = makeApp([row('1760100000001_a'), row('1760100000002_b'), row('1760100000105_c')]);
+  await app.api.deleteTripEntriesUpTo('1760100000002_b');
+  assert.deepStrictEqual([...app.store.log.map(r => r._id)], ['1760100000105_c']);
+});

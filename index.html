@@ -300,6 +300,21 @@ input,select{font-family:inherit;}
 }
 #sector-hint.on{display:block;}
 
+/* GNSS 수신 불량 예상 구역 안내 — 운전 중에도 한눈에 보이도록 크게 */
+#gnss-banner{
+  position:absolute;left:10px;right:10px;bottom:96px;z-index:620;display:none;
+  background:#f59e0b;color:#1a1204;border-radius:12px;padding:11px 14px;
+  box-shadow:var(--shadow);cursor:pointer;
+}
+#gnss-banner.on{display:block;}
+#gnss-banner-text{font-size:16px;font-weight:800;line-height:1.4;}
+#gnss-banner .gb-sub{font-size:11px;font-weight:700;opacity:.75;margin-top:4px;}
+#gnss-zone-list{margin-top:12px;max-height:40vh;overflow:auto;font-size:11px;line-height:1.5;color:var(--sub);}
+#gnss-zone-list .gz-row{padding:5px 0;border-bottom:1px solid var(--line);}
+#gnss-zone-list .gz-row.err{color:var(--danger);}
+#gnss-zone-modal .modal-box{max-width:420px;}
+#gnss-zone-modal .modal-actions{flex-wrap:wrap;}
+
 #route-spin{
   position:absolute;inset:0;z-index:450;display:none;
   align-items:center;justify-content:center;background:rgba(10,10,15,.5);
@@ -546,6 +561,8 @@ input,select{font-family:inherit;}
   <div class="mi" id="mi-waypoint">📍 고정 경유점 사용<span class="cnt" id="wp-state">ON</span></div>
   <div class="mi" id="mi-sector-roads">🛣 구역 내 길 표시<span class="cnt" id="sector-roads-state">ON</span></div>
   <div class="mi" id="mi-trail-retention">⏱ 궤적 보존 시간<span class="cnt" id="trail-retention-state">—</span></div>
+  <div class="mi" id="mi-gnss-zones">📡 GNSS 예상 구역<span class="cnt" id="gnss-zone-state">—</span></div>
+  <div class="mi hidden" id="mi-app-status">📱 앱 상태 (Android Auto·음성)</div>
   <div class="mdiv"></div>
   <div class="mi" id="mi-edit">✏️ 경로 수정</div>
   <div class="mi" id="mi-export-routes">🗺 경로 내보내기 (routes.json)<span class="cnt" id="edit-count-badge"></span></div>
@@ -559,6 +576,7 @@ input,select{font-family:inherit;}
   </div>
 </div>
 <input type="file" id="import-input" accept=".json,application/json" class="hidden"/>
+<input type="file" id="gnss-zone-input" accept=".json,application/json" class="hidden"/>
 
 <!-- ══════════ 메인 앱 ══════════ -->
 <div id="app" class="hidden">
@@ -636,6 +654,10 @@ input,select{font-family:inherit;}
 
       <div id="trail-legend"></div>
       <div id="sector-hint"></div>
+      <div id="gnss-banner" role="alert" title="탭하면 닫힙니다">
+        <div id="gnss-banner-text"></div>
+        <div class="gb-sub">휴대폰 GPS 위치로 본 등록 구역 안내입니다 · 실제 SPAN/INS 상태가 아닙니다</div>
+      </div>
 
       <div id="route-spin"><div class="spin"></div></div>
     </div>
@@ -723,6 +745,25 @@ input,select{font-family:inherit;}
   </div>
 </div>
 
+<div id="gnss-zone-modal" class="modal-overlay">
+  <div class="modal-box">
+    <div class="modal-title">📡 GNSS 수신 불량 예상 구역</div>
+    <div class="modal-desc">
+      등록된 구역만 씁니다 — 좌표로 터널·고층 건물을 알아내지 않습니다.<br/>
+      배포본 공통 구역은 저장소의 <b>gnss_zones.json</b>에 등록하고,
+      여기서 가져온 파일은 <b>이 기기에서만</b> 쓰입니다. 형식: docs/gnss-zones.md<br/>
+      <span id="gnss-zone-summary"></span>
+    </div>
+    <div id="gnss-zone-list"></div>
+    <div class="modal-actions">
+      <button class="ctl" id="gnss-zone-copy">📍 현재 좌표 복사</button>
+      <button class="ctl" id="gnss-zone-import">📂 이 기기에 가져오기</button>
+      <button class="ctl" id="gnss-zone-clear">🗑 이 기기 등록 삭제</button>
+      <button class="ctl primary" id="gnss-zone-close">닫기</button>
+    </div>
+  </div>
+</div>
+
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -732,7 +773,7 @@ input,select{font-family:inherit;}
    주소  : TMAP 리버스 지오코딩 API
    ══════════════════════════════════════════════════════════════ */
 
-const APP_VER = 'v3.1.0';   // v3.1 — 지도 Tmapv3(Vector) 전환
+const APP_VER = 'v4.0.0';   // v4.0 — Android Auto 앱 연결 · 구글 드라이브 업로드 · GNSS 예상 구역
 
 /* ─── 저장 키 ─── */
 const K = {
@@ -751,6 +792,7 @@ const K = {
   trailRetention  : 'nav3-trail-retention',
   legLists        : 'nav3-leg-lists',   // 구간을 넣고 뺀 시나리오의 구간 목록 전체
   panelFolded     : 'nav3-panel-folded',  // 오른쪽(아래) 패널 접힘 여부
+  gnssZones       : 'nav3-gnss-zones-device',  // 이 기기에서만 추가 등록한 GNSS 수신 불량 예상 구역
 };
 
 /* ─── TMAP 엔드포인트 ─── */
@@ -786,6 +828,16 @@ const GUIDE_SOON_M             = 40;
 // 경유점을 순서대로 이은 직선 길이가 구간에 적힌 거리의 이 배 안이면 순서가 맞다고 본다.
 // 실측: 지금 등록된 60개 구간의 비율은 0.39~1.01 — 1.10은 거리 반올림까지 감싸는 여유다.
 const WAYPOINT_PLAN_TOLERANCE  = 1.10;
+/* 경로 요청의 출발 방향(TMAP angle·directionOption·speed)
+   TMAP은 방향을 모르면 출발점을 반대 차로에 붙여 유턴·역방향 출발 경로를 낸다. */
+const START_HEADING_TAIL_M     = 20;    // 이전 경로 끝에서 이만큼 거슬러 올라간 점 → 끝점으로 도착 방향을 잰다
+const START_HEADING_DISTINCT_M = 2;     // 끝점에서 이보다 가까운 점은 중복·같은 점으로 보고 건너뛴다
+const START_HEADING_JOIN_M     = 50;    // 이전 경로 끝과 새 구간 출발점이 이보다 멀면 그 방향을 쓰지 않는다
+const START_HEADING_CONFLICT_DEG = 120; // 차의 실제 진행 방향과 이만큼 어긋나면 이전 경로 방향을 믿지 않는다
+const START_HEADING_KINK_DEG   = 45;    // 마지막 선이 앞 도로와 이만큼 꺾이면(핀 연결선·끝 회전) 끝 방향을 모른다고 본다
+const START_HEADING_MIN_SPEED_MS = 2;   // 이보다 느리면 기기 진행 방향(heading)을 믿지 않는다 (≈7km/h)
+const START_HEADING_MAX_ACC_M  = 40;    // 측위 오차가 이보다 크면 기기 진행 방향을 믿지 않는다
+const START_FIX_MAX_AGE_MS     = 5000;  // 이보다 오래된 측위의 속도·방향은 쓰지 않는다
 
 /* ─── 자유주행 구역 궤적 보존 시간 (한국시간 KST 기준, 24시간제) ───
    이 시간대 안에서는 앱을 껐다 켜거나 다른 동네로 갔다 와도 지나온 길이 보존된다.
@@ -1060,10 +1112,13 @@ let progressM = 0, progressIdx = 0, progressInit = false;
 let routeAbort = null;
 let routeRequestSeq = 0;
 let activeRouteLegId = null;
+let routeIsFallback = false;  // TMAP 실패로 출발→도착 직선만 그린 경로 — 끝 방향을 믿을 수 없다
+let routeEndJoined = false;   // 마지막 점이 도로 끝에서 도착 핀까지 이어 붙인 점이다 (도로 방향이 아니다)
 
 /* GPS */
 let watchId = null;
 let lastPos = null, lastAccuracy = null, lastFixAt = 0, lastSpeedMs = null;
+let lastCourseDeg = null;     // 마지막 측위의 기기 진행 방향(북=0) — 없거나 정지 중이면 null
 let followMode = true, followPauseUntil = 0;
 let offRouteCount = 0, offRouteSpoken = false;
 let announced = {};          // stepIdx -> Set(거리)
@@ -1336,6 +1391,8 @@ function applyRouteProgressCheckpoint(legId){
    음성 안내 (Web Speech API)
    ══════════════════════════════════════════════════════════════ */
 function speak(text, priority = false){
+  // Android 앱 안에서는 회전·구간·이탈 음성을 Android 가 말한다 (이중 음성 방지)
+  if (APP_MODE) return;
   if (!ttsOn || !text || !window.speechSynthesis) return;
   try {
     if (priority) window.speechSynthesis.cancel();
@@ -1343,6 +1400,109 @@ function speak(text, priority = false){
     u.lang = 'ko-KR'; u.rate = 1.05; u.pitch = 1.0; u.volume = 1.0;
     window.speechSynthesis.speak(u);
   } catch (_) {}
+}
+
+/** 길 안내가 아닌 알림 음성 (GNSS 예상 구역·자유주행 구역) — 앱 안에서는 Android 음성으로 말한다 */
+function speakInfo(text, priority = false){
+  if (APP_MODE){ if (ttsOn && text) appPost('speak', { text: text }); return; }
+  speak(text, priority);
+}
+
+/* ══════════════════════════════════════════════════════════════
+   Android 앱 연결 (수집경로 Auto 앱 안에서 열렸을 때만)
+   ── 앱이 window.NavApp 을 넣어 준다. 브라우저에서는 NavApp 이 없어 아래는 모두 아무 일도 하지 않는다.
+   ── 앱 안에서는 휴대폰 GPS·자동 구간 전환·길 안내 음성·차량 화면(Android Auto)을 Android 가 맡고,
+      이 화면은 선택·설정·기록·지도 표시를 맡는다.
+        웹 → 앱 : NavApp.post(type, json)
+          ready   {vehicle, user, appVer, playing, voice}   입장 완료 — 앱은 재생·음성 상태를 이 값에 맞춘다
+          select  {key, loc, sc, legIndex, legId, sector}   지역·시나리오·구간이 바뀜
+          play    {playing}                 ▶ 시작 / 일시정지
+          voice   {on}                      🔊 켜기·끄기
+          speak   {text}                    알림 음성 (GNSS·구역)
+          save    {name, mime, base64, resetUpTo?, vehicle?}  파일 저장 (엑셀·설정)
+                                    resetUpTo: 주행기록 엑셀 — 드라이브에 올라가면 이 _id 까지 기록을 지운다
+                                    vehicle  : 드라이브 폴더 (Torres/<n호차>)
+          status  {}                        앱 상태 화면 열기
+          logout  {}                        로그아웃 — 차량 화면을 입장 전 화면으로
+        앱 → 웹 : window.NavAppBridge.onFix / onLegAdvanced / onGuidance / onVoice / onNote / onUploaded
+   ══════════════════════════════════════════════════════════════ */
+const NAV_APP = (typeof window !== 'undefined' && window.NavApp && typeof window.NavApp.post === 'function') ? window.NavApp : null;
+const APP_MODE = !!NAV_APP;
+let appEchoOff = false;   // 앱이 바꾼 것을 화면에 반영하는 중 — 다시 앱으로 보내지 않는다
+
+function appPost(type, payload){
+  if (!NAV_APP) return;
+  try { NAV_APP.post(type, JSON.stringify(payload || {})); }
+  catch (e){ console.warn('앱 연결 실패:', type, e); }
+}
+
+/** 지금 지역·시나리오·구간을 앱에 알린다 */
+function appPostSelection(){
+  if (!APP_MODE || appEchoOff) return;
+  const leg = legs[legIdx];
+  appPost('select', {
+    key: loc + '-' + scKey, loc: loc, sc: scKey,
+    legIndex: legIdx, legId: leg ? leg.id : null, sector: !!currentSector(),
+  });
+}
+
+/** 파일 저장 — 앱 안에서는 Android 가 휴대폰 다운로드 폴더에 저장한다 */
+function appSave(name, mime, base64, extra){
+  appPost('save', Object.assign({ name: name, mime: mime, base64: base64 }, extra || {}));
+}
+
+function textToBase64(text){
+  const bytes = new TextEncoder().encode(text);
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+if (APP_MODE){
+  window.NavAppBridge = {
+    /** 앱이 받은 휴대폰 GPS 측위 */
+    onFix(json){
+      const f = JSON.parse(json);
+      onGps({ coords: {
+        latitude: f.lat, longitude: f.lng, accuracy: f.acc,
+        speed: (f.speed == null ? null : f.speed), heading: (f.heading == null ? null : f.heading),
+      } });
+    },
+    /** 앱이 다음 구간으로 자동 전환했다 — 화면을 따라 옮긴다 */
+    onLegAdvanced(json){
+      const d = JSON.parse(json);
+      if (d.key !== loc + '-' + scKey || !legs[d.legIndex]) return;
+      appEchoOff = true;
+      try {
+        if (d.legIndex > legIdx) for (let i = legIdx; i < d.legIndex; i++) doneSet.add(i);
+        legIdx = d.legIndex;
+        legStartTime = isPlaying ? new Date() : null;
+        legStartPos = lastPos ? lastPos.slice() : null;
+        applyLeg();
+        renderControls();
+        saveCheckpoint(true);
+      } finally { appEchoOff = false; }
+    },
+    /** 차량 화면에서 안내를 시작·종료했거나 마지막 구간을 완료했다 */
+    onGuidance(json){
+      const d = JSON.parse(json);
+      if (isPlaying === !!d.active) return;
+      isPlaying = !!d.active;
+      if (!isPlaying){ legStartTime = null; legStartPos = null; }
+      renderControls();
+      saveCheckpoint(true);
+    },
+    onVoice(json){ ttsOn = !!JSON.parse(json).on; renderTts(); },
+    onNote(json){ const d = JSON.parse(json); if (d.text) toast(d.text, d.ms || 3000); },
+    /** 주행기록 엑셀이 드라이브에 올라갔다 — 올린 기록까지 지우고 새로 쌓는다 (올리는 사이 기록된 행은 남긴다) */
+    async onUploaded(json){
+      const d = JSON.parse(json);
+      if (!d.upTo) return;
+      await deleteTripEntriesUpTo(d.upTo);
+      renderLogCount();
+      toast('주행기록을 드라이브에 올리고 초기화했습니다', 3000);
+    },
+  };
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -1648,9 +1808,11 @@ async function maybePreviewNextRoute(remainingM){
   if (fixed){ drawNextRoutePreview(fixed.coords); return; }
 
   // 고정경로가 없으면 받아 온다. 미리보기는 실패해도 주행에 영향이 없다.
+  // ── 미리보기는 그리기만 한다. 실제 안내 경로는 전환 순간(nextLeg) 그때의 방향·이탈 상태로
+  //    다시 요청하므로, 그 사이 차가 경로를 벗어나도 이 오래된 경로가 안내에 쓰이지 않는다.
   const at = legIdx;
   try {
-    const coords = await fetchLegCoords(next);
+    const coords = await fetchLegCoords(next, legTransitionStart(legs[at], next));
     if (legIdx !== at) return;                  // 그 사이 구간이 넘어갔다 — 실제 경로가 그려진다
     drawNextRoutePreview(coords);
   } catch (_) {}
@@ -1805,7 +1967,127 @@ function sanitizeWaypoints(sLL, eLL, list, plannedM){
   return kept;
 }
 
-async function fetchTmapRoute(sLL, eLL, legId){
+/* ─── 출발 방향 ──────────────────────────────────────────────────
+   TMAP 자동차 경로안내 요청 파라미터 (공식 문서)
+     angle           : 출발 시 진행 각도, 정수 0~359 (북=0, 시계 방향)
+     directionOption : 1 = 출발 지점의 주행 방향 우선
+     speed           : 차량 진행 속도(km/h, 정수)
+   방향은 반드시 요청의 출발 좌표에서의 방향이어야 한다 — 다음 구간 출발점에
+   지금 차의 방향을 그냥 붙이면 안 된다(차는 아직 100m 뒤, 회전 전일 수 있다).
+   ──────────────────────────────────────────────────────────── */
+
+/** 각도를 TMAP angle 형식(정수 0~359)으로 — 359.8 → 0, -10 → 350. 숫자가 아니면 null */
+function normalizeAngle(deg){
+  if (deg == null || deg === '') return null;
+  const n = Number(deg);
+  if (!isFinite(n)) return null;
+  return ((Math.round(n) % 360) + 360) % 360;
+}
+
+/**
+ * 경로 끝의 도착 방향(도) — 끝점에서 약 START_HEADING_TAIL_M 거슬러 올라간 점 → 끝점.
+ * 마지막 두 점만 쓰면 이음새 중복점·1~2m짜리 조각 때문에 방향이 튄다.
+ * 경로가 짧으면 끝점과 다른 점 중 가장 앞쪽 점을 쓴다. 쓸 점이 없으면 null.
+ * coords 는 [lat, lng] 순서 (routeCoords 와 같다).
+ */
+function routeArrivalBearing(coords){
+  if (!Array.isArray(coords) || coords.length < 2) return null;
+  const end = coords[coords.length - 1];
+  if (!end || !isFinite(end[0]) || !isFinite(end[1])) return null;
+  let from = null;
+  for (let i = coords.length - 2; i >= 0; i--){
+    const p = coords[i];
+    if (!p) continue;
+    const d = haversine(p[0], p[1], end[0], end[1]);
+    if (!(d >= START_HEADING_DISTINCT_M)) continue;   // 중복·너무 가까운 점 (NaN 포함)
+    from = p;
+    if (d >= START_HEADING_TAIL_M) break;
+  }
+  if (!from) return null;
+  const b = bearing(from[0], from[1], end[0], end[1]);
+  return isFinite(b) ? b : null;
+}
+
+/** 최근 측위 속도(km/h, 정수). 정차는 0, 값이 없거나 오래됐으면 null */
+function currentSpeedKmh(){
+  if (!(Date.now() - lastFixAt <= START_FIX_MAX_AGE_MS)) return null;
+  if (typeof lastSpeedMs !== 'number' || !isFinite(lastSpeedMs) || lastSpeedMs < 0) return null;
+  return Math.round(lastSpeedMs * 3.6);
+}
+
+/** 믿을 만한 지금 차의 진행 방향(도). 느리거나 측위가 나쁘거나 오래됐으면 null */
+function reliableCarHeading(){
+  if (lastCourseDeg == null || !isFinite(lastCourseDeg)) return null;
+  if (!(Date.now() - lastFixAt <= START_FIX_MAX_AGE_MS)) return null;
+  if (!(lastSpeedMs >= START_HEADING_MIN_SPEED_MS)) return null;
+  if (lastAccuracy != null && lastAccuracy > START_HEADING_MAX_ACC_M) return null;
+  return lastCourseDeg;
+}
+
+/**
+ * fromLeg 의 경로를 따라 toLeg 출발점에 닿았을 때의 진행 방향(도), 모르면 null.
+ * 지금 그려진 경로가 fromLeg 것이고, 직선 대체 경로가 아니고,
+ * 그 끝이 toLeg 출발점과 이어져 있을 때만 쓴다.
+ */
+function routeEndHeadingFor(fromLeg, toLeg){
+  if (!fromLeg || !toLeg || !Array.isArray(toLeg.sLL)) return null;
+  if (activeRouteLegId !== fromLeg.id || routeIsFallback || routeCoords.length < 2) return null;
+  const last = routeCoords[routeCoords.length - 1];
+  if (!(haversine(last[0], last[1], toLeg.sLL[0], toLeg.sLL[1]) <= START_HEADING_JOIN_M)) return null;
+  // 도착 핀까지 이어 붙인 마지막 선은 도로가 아니다 — 도로 끝까지의 방향을 쓴다.
+  if (routeEndJoined) return routeArrivalBearing(routeCoords.slice(0, -1));
+  // 이어 붙였다는 표시가 없는 경로(고정경로 등)도 끝에 핀 연결선이 남아 있을 수 있다.
+  // 마지막 선이 앞 도로와 크게 꺾이면 끝 방향을 모른다고 보고 뺀다.
+  if (routeEndKinked(routeCoords)) return null;
+  return routeArrivalBearing(routeCoords);
+}
+
+/** 마지막 선(끝점과 다른 마지막 점 → 끝점)이 그 앞 도로 방향과 START_HEADING_KINK_DEG 넘게 꺾였나 */
+function routeEndKinked(coords){
+  const n = coords.length, end = coords[n - 1];
+  let j = n - 2;
+  while (j >= 0 && !(haversine(coords[j][0], coords[j][1], end[0], end[1]) >= START_HEADING_DISTINCT_M)) j--;
+  if (j < 1) return false;   // 앞 도로가 없다 — 비교할 것이 없다
+  const before = routeArrivalBearing(coords.slice(0, j + 1));
+  if (before == null) return false;
+  const last = bearing(coords[j][0], coords[j][1], end[0], end[1]);
+  return bearingDiff(before, last) > START_HEADING_KINK_DEG;
+}
+
+/**
+ * fromLeg → toLeg 로 이어 달릴 때 toLeg 경로 요청에 실을 출발 정보 {angle?, speedKmh?}.
+ *   · angle: 이전 구간 경로 끝의 진행 방향. 아래면 뺀다 —
+ *       이전 경로가 없다(최초 출발·건너뛰기) / 경로 이탈이 확정됐다 /
+ *       차의 실제 진행 방향과 크게 어긋난다(반대쪽에서 접근 중)
+ *   · speedKmh: 최근 측위 속도. 없으면 뺀다.
+ */
+function legTransitionStart(fromLeg, toLeg){
+  const start = {};
+  const kmh = currentSpeedKmh();
+  if (kmh != null) start.speedKmh = kmh;
+
+  const angle = routeEndHeadingFor(fromLeg, toLeg);
+  if (angle == null) return start;
+  if (offRouteCount >= OFF_ROUTE_REQUIRED_COUNT) return start;
+  const car = reliableCarHeading();
+  if (car != null && bearingDiff(car, angle) > START_HEADING_CONFLICT_DEG) return start;
+  start.angle = angle;
+  return start;
+}
+
+/** 경로 요청 body 에 출발 정보를 싣는다. 방향이 없으면 angle·directionOption 은 넣지 않는다. */
+function applyStartParams(body, start){
+  if (!start) return;
+  const a = normalizeAngle(start.angle);
+  if (a != null){
+    body.set('angle', String(a));
+    body.set('directionOption', '1');
+  }
+  const kmh = start.speedKmh;
+  if (typeof kmh === 'number' && isFinite(kmh) && kmh >= 0) body.set('speed', String(Math.round(kmh)));
+}
+
+async function fetchTmapRoute(sLL, eLL, legId, start){
   if (isPlaying && !editMode && activeRouteLegId === legId && routeCoords.length >= 2){
     return;
   }
@@ -1858,6 +2140,7 @@ async function fetchTmapRoute(sLL, eLL, legId){
     sort         : 'index',  // 경로 조각을 순서대로 받는다 — 빠지면 선이 뒤엉킨다
   });
   if (wps.length) body.set('passList', wps.map(w => w[1] + ',' + w[0]).join('_'));
+  if (!editMode) applyStartParams(body, start);   // 편집 중에는 찍은 출발점 그대로 본다
 
   try {
     const res = await fetch(TMAP.routes, {
@@ -1895,6 +2178,7 @@ async function fetchTmapRoute(sLL, eLL, legId){
     console.warn('TMAP 경로 실패:', e);
     activeRouteLegId = legId;
     fallbackRoute(sLL, eLL);
+    routeIsFallback = true;
     toast('경로를 불러오지 못했습니다 — 직선으로 표시합니다');
   } finally {
     if (routeAbort === controller && routeRequestSeq === requestId){
@@ -1955,13 +2239,14 @@ function parseTmapRoute(rawFeatures, sLL, eLL){
   // (TMAP이 가까운 도로로 스냅한 경우까지 직선으로 연결하면
   //  실제로는 주행하지 않는 선이 하나 더 그려진다.)
   const SNAP_JOIN_MAX_M = 150;
+  routeEndJoined = false;
   if (coords.length){
     const gapS = haversine(coords[0][0], coords[0][1], sLL[0], sLL[1]);
     if (gapS > 1 && gapS <= SNAP_JOIN_MAX_M) coords.unshift([sLL[0], sLL[1]]);
 
     const l = coords[coords.length - 1];
     const gapE = haversine(l[0], l[1], eLL[0], eLL[1]);
-    if (gapE > 1 && gapE <= SNAP_JOIN_MAX_M) coords.push([eLL[0], eLL[1]]);
+    if (gapE > 1 && gapE <= SNAP_JOIN_MAX_M){ coords.push([eLL[0], eLL[1]]); routeEndJoined = true; }
   }
 
   routeCoords = coords;
@@ -2023,6 +2308,7 @@ function clearRoute(){
   routeCoords = []; routeCum = []; routeSteps = [];
   routeTotalM = 0; routeTotalSec = 0; routeGeoM = 0;
   activeRouteLegId = null;
+  routeIsFallback = false; routeEndJoined = false;
   curStepIdx = 0; progressM = 0; progressIdx = 0; progressInit = false;
   offRouteCount = 0; offRouteSpoken = false; announced = {};
   showTurn(false);
@@ -2450,6 +2736,7 @@ function recenterToMe(){
    GPS
    ══════════════════════════════════════════════════════════════ */
 function startGps(){
+  if (APP_MODE){ setGpsBadge('mid', 'GPS 대기'); return; }   // 앱이 휴대폰 GPS 를 받아 NavAppBridge.onFix 로 넘긴다
   if (!navigator.geolocation){ setGpsBadge('none', 'GPS 미지원'); return; }
   if (watchId !== null) return;
   watchId = navigator.geolocation.watchPosition(onGps, onGpsError, {
@@ -2473,9 +2760,11 @@ function onGps(pos){
 
   // 진행 방향 — 기기 heading이 없거나 정지 상태면 이전 값을 유지한다.
   let raw = displayHeading;
+  lastCourseDeg = null;
   if (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading) &&
       pos.coords.speed > 0.5){
     raw = pos.coords.heading;
+    lastCourseDeg = pos.coords.heading;
   } else if (lastPos && haversine(lastPos[0], lastPos[1], lat, lng) > 3){
     raw = bearing(lastPos[0], lastPos[1], lat, lng);
   }
@@ -2494,6 +2783,11 @@ function onGps(pos){
     try { if (isPlaying) applyDrivingZoom(); } catch (_) {}
     followCamera(lat, lng);
   }
+
+  // GNSS 수신 불량 예상 구역 — 이번 측위의 진입·이탈이 이번 기록 행에 들어가도록 기록보다 먼저 판정한다.
+  updateGnssZones(lat, lng, acc,
+    (typeof pos.coords.heading === 'number' && !isNaN(pos.coords.heading) &&
+     pos.coords.speed >= GZ_COURSE_MIN_SPEED_MS) ? pos.coords.heading : null);
 
   maybeLogSnapshot();   // 타이머가 늦춰져도 측위가 오면 기록이 이어지도록
 
@@ -2530,6 +2824,7 @@ function checkArrival(lat, lng){
   const remainingM = legRemainingMeters(lat, lng, leg);
   maybePreviewNextRoute(remainingM);   // 구간 끝 100m 안이면 다음 구간을 미리 그린다
   const legLengthM = Math.max((Number(leg.dist) || 0) * 1000, onThisRoute ? routeGeoM : 0);
+  if (APP_MODE) return;   // 앱 안에서는 Android 가 구간 완료를 판정하고 NavAppBridge.onLegAdvanced 로 알린다
   if (stepAutoLegSwitch(autoSwitchStateFor(leg), [lat, lng], remainingM, legLengthM)){
     // 중간 구간에서 "목적지에 도착했습니다"라고 하면 주행이 끝난 줄 알고 직진해 버린다.
     // 도착지가 바로 회전 지점인 구간이 있으므로, 여기서 다음 회전을 한 번 더 말한다.
@@ -2642,7 +2937,12 @@ function loadScenario(newLoc, newSc, keepIdx){
   if (!restoringCheckpoint) saveCheckpoint(true);
 }
 
-function applyLeg(){
+/**
+ * start: 이 구간 경로 요청에 실을 출발 정보 (legTransitionStart).
+ * 이어 달리는 전환(nextLeg)만 넘긴다 — 최초 출발·구간 선택·복원은 방향을 모르므로 비워 둔다.
+ */
+function applyLeg(start){
+  appPostSelection();
   // 섹터(자유주행 구역) 시나리오는 구간·경로 안내가 없다.
   if (currentSector()){ applySector(); return; }
 
@@ -2673,7 +2973,7 @@ function applyLeg(){
   // 새 구간에서 다시 미리보기를 띄울 수 있게 표시만 지운다.
   // 그려 둔 선(nextLine)은 이 구간의 경로가 올라올 때까지 남겨 둬야 지도가 비지 않는다.
   nextPreviewFor = null;
-  if (sdkReady) fetchTmapRoute(leg.sLL, leg.eLL, leg.id);
+  if (sdkReady) fetchTmapRoute(leg.sLL, leg.eLL, leg.id, start);
 }
 
 /** 섹터 시나리오 진입 — 경로 API를 부르지 않고 구역과 구역 내 도로만 표시한다. */
@@ -2757,15 +3057,18 @@ function completeLeg(auto){
 function nextLeg(){
   if (legIdx >= legs.length - 1){
     isPlaying = false;
+    appPost('play', { playing: false });
     speak('모든 구간을 완료했습니다', true);
     toast('🎉 시나리오 완료');
     renderControls();
     saveCheckpoint(true);
     return;
   }
+  // 이전 구간 경로가 지워지기 전에(fetchTmapRoute → clearRoute) 끝 방향을 확보한다.
+  const start = legTransitionStart(legs[legIdx], legs[legIdx + 1]);
   legIdx++;
   legStartTime = null; legStartPos = null;
-  applyLeg();
+  applyLeg(start);
   if (isPlaying){
     legStartTime = new Date();
     legStartPos = lastPos ? lastPos.slice() : null;
@@ -2905,6 +3208,7 @@ function wmoCodeToLabel(code){
 let wakeLock = null;
 
 async function requestWakeLock(){
+  if (APP_MODE) return true;   // 앱이 화면을 켜 둔다 (FLAG_KEEP_SCREEN_ON)
   if (!('wakeLock' in navigator)) return false;
   try {
     wakeLock = await navigator.wakeLock.request('screen');
@@ -3035,17 +3339,557 @@ async function deleteTripEntriesByDate(date){
   }
 }
 
+/** 남아 있는 모든 기록 (앱: 날짜와 무관하게 마지막 초기화 이후 전부 내보낸다) */
+async function getAllTripEntries(){
+  try {
+    const db = await openTripDB();
+    return await new Promise((res, rej) => {
+      const req = db.transaction(TRIP_STORE, 'readonly').objectStore(TRIP_STORE).getAll();
+      req.onsuccess = () => res(req.result || []);
+      req.onerror   = () => rej(req.error);
+    });
+  } catch (e){
+    return lsGet(K.log, []) || [];
+  }
+}
+
+async function countAllTripEntries(){
+  try {
+    const db = await openTripDB();
+    return await new Promise((res, rej) => {
+      const req = db.transaction(TRIP_STORE, 'readonly').objectStore(TRIP_STORE).count();
+      req.onsuccess = () => res(req.result || 0);
+      req.onerror   = () => rej(req.error);
+    });
+  } catch (e){
+    return (lsGet(K.log, []) || []).length;
+  }
+}
+
+/** _id 가 upTo 이하인 기록을 지운다 (_id 는 '밀리초_난수' — 문자열 순서 = 기록 순서) */
+async function deleteTripEntriesUpTo(upTo){
+  try {
+    const db = await openTripDB();
+    await new Promise((res, rej) => {
+      const tx = db.transaction(TRIP_STORE, 'readwrite');
+      tx.objectStore(TRIP_STORE).delete(IDBKeyRange.upperBound(upTo));
+      tx.oncomplete = res;
+      tx.onerror = () => rej(tx.error);
+    });
+  } catch (e){
+    lsSet(K.log, (lsGet(K.log, []) || []).filter(r => String(r._id) > upTo));
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════
+   GNSS 수신 불량 예상 구역 — 자유주행 섹터와 별개로 관리한다
+   ── 도심 협곡·터널·지하차도·지하 주행 구간·기타 차폐 구간을 사람이 등록해 두고,
+      주행기록에 '예상 구역' 정보를 남기며, 접근·진입 때 수집 담당자에게 SPAN/INS 확인을 안내한다.
+   ── 이 앱은 센서 로깅 PC와 연결돼 있지 않다. 여기의 판정은 모두
+      '휴대폰 GPS 위치가 등록된 구역 안인가'일 뿐, 실제 SPAN/INS 상태가 아니다.
+   ── 좌표만 보고 고층 건물·터널을 알아내지 않는다. 등록된 구역만 쓴다.
+        gnss_zones.json          : 배포본 공통 (저장소에 커밋 — 모든 기기에 반영)
+        설정 ▸ GNSS 예상 구역    : 이 기기에서만 쓰는 추가 등록 (현장 확인·시험용)
+      형식과 등록 방법은 docs/gnss-zones.md.
+   ══════════════════════════════════════════════════════════════ */
+const GNSS_ZONE_TYPES = {
+  urban_canyon : '도심 협곡',
+  tunnel       : '터널',
+  underpass    : '지하차도',
+  underground  : '지하 주행 구간',
+  shielded     : '기타 차폐 구간',
+};
+const GZ_FIX_MAX_AGE_MS      = 5000;  // 이보다 오래된 측위로는 진입·이탈을 확정하지 않는다 (기록은 '판정 불가')
+const GZ_MAX_ACC_M           = 50;    // 정확도가 이보다 나쁜 측위로도 확정하지 않는다
+const GZ_ENTER_COUNT         = 2;     // 구역 안 측위가 이만큼 연달아 나와야 ENTER
+const GZ_EXIT_MARGIN_M       = 20;    // 경계 밖으로 이만큼 벗어난 측위가
+const GZ_EXIT_COUNT          = 3;     //   이만큼 연달아 나와야 EXIT — 경계 근처 흔들림으로 ENTER/EXIT가 반복되지 않게
+const GZ_REARM_M             = 300;   // 구역에서 이만큼 멀어져야 다음 접근 때 다시 알린다
+const GZ_APPROACH_M          = 500;   // 경로 안내 중, 경로를 따라 이 거리 안에서 구역이 시작되면 APPROACH
+const GZ_ROUTE_MAX_OFFSET_M  = 40;    // 차가 경로에서 이보다 떨어져 있으면 경로 기준 접근을 판단하지 않는다
+const GZ_ROUTE_STEP_M        = 10;    // 전방 경로를 이 간격으로 짚어 본다
+const GZ_ROUTE_MIN_OVERLAP_M = 30;    // 경로가 구역 안을 이만큼 이어서 지나야 '경로상 구역' (모서리 스침·교차 제외)
+const GZ_ALIGN_DEG           = 35;    // 도로 구간형 구역: 진행 방향이 구간 방향과 이 안이어야 한다 (교차·고가 아래 횡단 제외)
+const GZ_COURSE_MIN_SPEED_MS = 2;     // 이보다 느리면 기기 진행 방향을 믿지 않는다 (≈7km/h)
+const GZ_BANNER_MS           = 12000;
+const GZ_LAST_PREFIX         = '(마지막 확인) ';
+
+let gnssFileZonesRaw = []; // gnss_zones.json 의 zones 원본
+let gzZones = [];          // 정규화된 구역 (ID 순)
+let gzLoadErrors = [];     // 건너뛴 등록 항목의 사유
+let gzFileCount = 0, gzDeviceCount = 0;
+let gzLoadOk = null;       // null: 아직 못 읽음 · false: 배포 파일을 못 읽음 · true: 읽음
+let gzState = newGnssZoneState();
+let gzPendingEvents = [];  // 다음 기록 행에 한 번만 넣을 이벤트 [{ ev, zone }]
+let gzLayers = [];
+
+function newGnssZoneState(){ return { zones: {}, lastUsableAt: 0 }; }
+
+/** 'tunnel' 이나 '터널' 모두 받는다. 모르면 null */
+function gnssZoneTypeKey(t){
+  const s = String(t == null ? '' : t).trim();
+  if (GNSS_ZONE_TYPES[s]) return s;
+  return Object.keys(GNSS_ZONE_TYPES).find(k => GNSS_ZONE_TYPES[k] === s) || null;
+}
+
+/**
+ * 등록 항목 하나를 검사·정규화한다 → { zone } | { error } | { skip }
+ *   id, name, type, basis(등록 근거) 필수.
+ *   경계는 polygon([[위도, 경도], …] 3점 이상) 또는
+ *   도로 구간 path([[위도, 경도], …] 2점 이상) + halfWidthM(중심선에서 좌우 폭, m) 중 하나.
+ *   direction: 'forward' 면 path 순서 방향으로 달릴 때만 해당 (반대 방향 차로 제외). 기본 'both'.
+ */
+function normalizeGnssZone(raw, source){
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: '항목 형식 오류' };
+  const id = String(raw.id == null ? '' : raw.id).trim();
+  if (!id) return { error: 'ID 없음' };
+  const fail = msg => ({ error: id + ': ' + msg });
+  if (raw.enabled === false) return { skip: true };
+  const name = String(raw.name == null ? '' : raw.name).trim();
+  if (!name) return fail('이름 없음');
+  const type = gnssZoneTypeKey(raw.type);
+  if (!type) return fail('유형을 알 수 없음 (' + raw.type + ')');
+  const basis = String(raw.basis == null ? '' : raw.basis).trim();
+  if (!basis) return fail('등록 근거(basis) 없음');
+
+  const pts = list => Array.isArray(list) ? list.map(p => [Number(p && p[0]), Number(p && p[1])]) : null;
+  const valid = list => list.every(p => isFinite(p[0]) && isFinite(p[1]) &&
+                                         Math.abs(p[0]) <= 90 && Math.abs(p[1]) <= 180);
+  const poly = pts(raw.polygon), path = pts(raw.path);
+  const z = { id: id, name: name, type: type, typeLabel: GNSS_ZONE_TYPES[type], basis: basis, source: source };
+  if (poly && path) return fail('polygon 과 path 중 하나만 적어야 합니다');
+  if (poly){
+    if (poly.length < 3 || !valid(poly)) return fail('polygon 은 [위도, 경도] 3점 이상');
+    z.poly = poly;
+  } else if (path){
+    if (path.length < 2 || !valid(path)) return fail('path 는 [위도, 경도] 2점 이상');
+    const w = Number(raw.halfWidthM);
+    if (!(w > 0 && w <= 200)) return fail('halfWidthM(좌우 폭 m, 0~200) 없음');
+    z.path = path;
+    z.halfWidthM = w;
+    z.direction = raw.direction === 'forward' ? 'forward' : 'both';
+  } else {
+    return fail('경계(polygon) 또는 도로 구간(path) 없음');
+  }
+
+  // 빠른 제외용 범위
+  const all = z.poly || z.path;
+  const lats = all.map(p => p[0]), lngs = all.map(p => p[1]);
+  z.bbox = { s: Math.min.apply(null, lats), n: Math.max.apply(null, lats),
+             w: Math.min.apply(null, lngs), e: Math.max.apply(null, lngs) };
+  return { zone: z };
+}
+
+/** 배포 파일 목록 + 이 기기 목록 → { zones(ID 순), errors }. 같은 ID는 앞(배포 파일)의 것만 쓴다 */
+function buildGnssZones(fileList, deviceList){
+  const zones = [], errors = [], seen = new Set();
+  [[fileList, 'file'], [deviceList, 'device']].forEach(([list, source]) => {
+    (Array.isArray(list) ? list : []).forEach(raw => {
+      const r = normalizeGnssZone(raw, source);
+      if (r.skip) return;
+      if (r.error){ errors.push((source === 'file' ? '[배포] ' : '[기기] ') + r.error); return; }
+      if (seen.has(r.zone.id)){ errors.push('[' + (source === 'file' ? '배포' : '기기') + '] ' + r.zone.id + ': 중복 ID — 건너뜀'); return; }
+      seen.add(r.zone.id);
+      zones.push(r.zone);
+    });
+  });
+  zones.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  return { zones: zones, errors: errors };
+}
+
+/* ── 기하 — 짧은 거리라 점 p 기준 평면 근사(m)로 계산한다 ── */
+function gzXY(q, p){
+  const k = 111320;
+  return [(q[1] - p[1]) * k * Math.cos(p[0] * Math.PI / 180), (q[0] - p[0]) * k];
+}
+/** 점 p 에서 선분 ab 까지 거리(m) */
+function gzSegDist(p, a, b){
+  const A = gzXY(a, p), B = gzXY(b, p);
+  const dx = B[0] - A[0], dy = B[1] - A[1];
+  const L = dx * dx + dy * dy;
+  let t = L > 0 ? -(A[0] * dx + A[1] * dy) / L : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(A[0] + dx * t, A[1] + dy * t);
+}
+/** 점에서 구역 범위(bbox)까지 거리(m) — 안이면 0. 실제 거리보다 항상 짧거나 같다 */
+function gzBboxDist(z, p){
+  const b = z.bbox;
+  const lat = Math.max(b.s, Math.min(b.n, p[0])), lng = Math.max(b.w, Math.min(b.e, p[1]));
+  const d = haversine(p[0], p[1], lat, lng);
+  return Math.max(0, d - (z.halfWidthM || 0));
+}
+
+/**
+ * 점과 구역의 관계 → { inside, outM, seg }
+ *   outM: 경계 밖으로 떨어진 거리(m), 안이면 0. 아주 멀면 범위까지의 거리(하한)만 잰다.
+ *   seg : 도로 구간형일 때 가장 가까운 선분 번호 (진행 방향 비교용)
+ */
+function gnssZoneMetrics(z, p){
+  const far = gzBboxDist(z, p);
+  if (far > GZ_REARM_M) return { inside: false, outM: far, seg: -1 };
+  if (z.poly){
+    if (pointInPolygon(p, z.poly)) return { inside: true, outM: 0, seg: -1 };
+    let d = Infinity;
+    for (let i = 0, j = z.poly.length - 1; i < z.poly.length; j = i++) d = Math.min(d, gzSegDist(p, z.poly[j], z.poly[i]));
+    return { inside: false, outM: d, seg: -1 };
+  }
+  let d = Infinity, seg = 0;
+  for (let i = 0; i < z.path.length - 1; i++){
+    const di = gzSegDist(p, z.path[i], z.path[i + 1]);
+    if (di < d){ d = di; seg = i; }
+  }
+  return { inside: d <= z.halfWidthM, outM: Math.max(0, d - z.halfWidthM), seg: seg };
+}
+
+/** 도로 구간형 구역에서 진행 방향(도)이 구간 방향과 맞나. 방향을 모르면(null) 맞다고 본다 */
+function gnssZoneAligned(z, seg, course){
+  if (!z.path || course == null || !isFinite(course) || seg < 0) return true;
+  const a = z.path[seg], b = z.path[seg + 1];
+  const d = bearingDiff(course, bearing(a[0], a[1], b[0], b[1]));
+  return (z.direction === 'forward' ? d : Math.min(d, 180 - d)) <= GZ_ALIGN_DEG;
+}
+
+/**
+ * 경로상 전방 구역 — 경로를 따라 지금 위치(fromIdx)부터 lookM 안에서 시작되고,
+ * 경로가 그 안을 GZ_ROUTE_MIN_OVERLAP_M 이상 이어서(도로 구간형은 같은 방향으로) 지나는 구역.
+ * 옆 도로·반대 방향·교차하는 도로의 구역은 경로가 그 안을 따라 지나지 않으므로 빠진다.
+ * → [{ zone, distM }]  (coords/cum: routeCoords/routeCum)
+ */
+function gnssZonesAheadOnRoute(zones, coords, cum, fromIdx, lookM){
+  const found = new Map();
+  if (!zones.length || coords.length < 2 || cum.length !== coords.length) return [];
+  fromIdx = Math.max(0, Math.min(fromIdx, coords.length - 1));
+  const fromM = cum[fromIdx], endM = fromM + lookM;
+  const runs = {};
+  for (let i = fromIdx; i < coords.length - 1 && cum[i] <= endM + GZ_ROUTE_MIN_OVERLAP_M; i++){
+    const a = coords[i], b = coords[i + 1];
+    const segLen = cum[i + 1] - cum[i];
+    if (!(segLen > 0)) continue;
+    const brg = bearing(a[0], a[1], b[0], b[1]);
+    const n = Math.max(1, Math.ceil(segLen / GZ_ROUTE_STEP_M));
+    for (let k = 0; k <= n; k++){
+      if (k === n && i < coords.length - 2) break;   // 선분 끝점은 다음 선분이 짚는다
+      const t = k / n, atM = cum[i] + segLen * t;
+      const p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      zones.forEach(z => {
+        if (found.has(z.id)) return;
+        const m = gnssZoneMetrics(z, p);
+        if (!(m.inside && gnssZoneAligned(z, m.seg, brg))){ delete runs[z.id]; return; }
+        const r = runs[z.id];
+        if (!r){ if (atM <= endM) runs[z.id] = { startM: atM }; return; }
+        if (atM - r.startM >= GZ_ROUTE_MIN_OVERLAP_M) found.set(z.id, { zone: z, distM: Math.max(0, r.startM - fromM) });
+      });
+    }
+  }
+  return Array.from(found.values());
+}
+
+/**
+ * 측위 하나로 구역 상태를 갱신한다 → { events:[{ev, zone}], alerts:[{kind, zone}] }
+ *   fix  : { pt:[lat,lng], acc, at, course }
+ *   ahead: 경로상 전방 구역(gnssZonesAheadOnRoute) — 경로 기준 판단을 못 할 때(자유주행·이탈)는 null.
+ *          null 이면 APPROACH 는 없고 진입(ENTER) 때만 알린다.
+ * 규칙
+ *   · 오래되거나(GZ_FIX_MAX_AGE_MS) 부정확한(GZ_MAX_ACC_M) 측위로는 아무것도 확정하지 않는다.
+ *   · ENTER: 구역 안 측위 GZ_ENTER_COUNT 회 연속 / EXIT: 경계 밖 GZ_EXIT_MARGIN_M 넘는 측위 GZ_EXIT_COUNT 회 연속.
+ *   · 측위가 끊겼다 돌아오면 그 전 '안' 판정은 재확인 전까지 '마지막 확인'으로만 본다(recheck).
+ *   · 알림은 접근 한 번에 한 번(notified). 사전 접근 알림이 없었으면 진입 때 한 번.
+ *     구역에서 GZ_REARM_M 이상 멀어지고 경로 전방에도 없으면 다음 접근 때 다시 알린다.
+ */
+function stepGnssZones(zones, st, fix, now, ahead){
+  const out = { events: [], alerts: [] };
+  if (!fix || !fix.pt || !(now - fix.at <= GZ_FIX_MAX_AGE_MS) || !(fix.acc <= GZ_MAX_ACC_M)) return out;
+
+  const gap = st.lastUsableAt && fix.at - st.lastUsableAt > GZ_FIX_MAX_AGE_MS;
+  st.lastUsableAt = fix.at;
+  const aheadIds = new Set((ahead || []).map(a => a.zone.id));
+
+  zones.forEach(z => {
+    const s = st.zones[z.id] || (st.zones[z.id] = { inside: false, inCnt: 0, outCnt: 0, notified: false, recheck: false });
+    if (gap){   // 끊기기 전과 이어진 측위가 아니다 — 연속 횟수를 새로 센다
+      s.inCnt = 0; s.outCnt = 0;
+      if (s.inside) s.recheck = true;
+    }
+    const m = gnssZoneMetrics(z, fix.pt);
+    const inNow = m.inside && gnssZoneAligned(z, m.seg, fix.course);
+
+    if (!s.inside){
+      s.inCnt = inNow ? s.inCnt + 1 : 0;
+      if (s.inCnt >= GZ_ENTER_COUNT){
+        s.inside = true; s.inCnt = 0; s.outCnt = 0; s.recheck = false;
+        out.events.push({ ev: 'ENTER', zone: z });
+        if (!s.notified){ s.notified = true; out.alerts.push({ kind: 'ENTER', zone: z }); }
+      }
+    } else {
+      if (m.inside) s.recheck = false;
+      s.outCnt = m.outM >= GZ_EXIT_MARGIN_M ? s.outCnt + 1 : 0;
+      if (s.outCnt >= GZ_EXIT_COUNT){
+        s.inside = false; s.inCnt = 0; s.outCnt = 0; s.recheck = false;
+        out.events.push({ ev: 'EXIT', zone: z });
+      }
+    }
+    if (!s.inside && s.notified && m.outM >= GZ_REARM_M && !aheadIds.has(z.id)) s.notified = false;
+  });
+
+  (ahead || []).forEach(a => {
+    const s = st.zones[a.zone.id];
+    if (!s || s.inside || s.notified) return;
+    s.notified = true;
+    out.events.push({ ev: 'APPROACH', zone: a.zone });
+    out.alerts.push({ kind: 'APPROACH', zone: a.zone });
+  });
+  return out;
+}
+
+/**
+ * 기록 행의 구역 열 — 기록하는 그 순간의 판정을 문자열로 굳혀 저장한다 (내보낼 때 다시 판정하지 않는다).
+ *   gzStatus : 예상 구역 / 등록 구역 밖 / 판정 불가
+ *   gzType·gzId·gzName : 안에 있다고 확정된 구역을 ID 순으로 ' | ' 로 잇는다 (세 열의 순서가 같다).
+ *                        판정 불가일 때는 마지막으로 확인한 구역에 '(마지막 확인) ' 을 붙인다 — 현재 위치가 아니다.
+ *   gzEvent  : 이 행까지 새로 생긴 이벤트 'ENTER(ID)' 를 일어난 순서대로 ' | ' 로 잇는다.
+ *   gpsAccM  : 휴대폰 GPS 정확도(m) / fixAgeS : 마지막 측위 경과시간(s)
+ */
+function gnssZoneLogFields(zones, st, loadOk, fixAt, acc, now, events){
+  const fresh = !!fixAt && now - fixAt <= GZ_FIX_MAX_AGE_MS && acc != null && acc <= GZ_MAX_ACC_M;
+  const inside = zones.filter(z => st.zones[z.id] && st.zones[z.id].inside);
+  const unsure = !loadOk || !fresh || inside.some(z => st.zones[z.id].recheck);
+  const status = unsure ? '판정 불가' : inside.length ? '예상 구역' : '등록 구역 밖';
+  const pre = unsure ? GZ_LAST_PREFIX : '';
+  const col = f => inside.map(z => pre + f(z)).join(' | ');
+  return {
+    gzStatus: status,
+    gzType  : col(z => z.typeLabel),
+    gzId    : col(z => z.id),
+    gzName  : col(z => z.name),
+    gzEvent : (events || []).map(e => e.ev + '(' + e.zone.id + ')').join(' | '),
+    gpsAccM : (acc != null && isFinite(acc)) ? Number(acc).toFixed(1) : '',
+    fixAgeS : fixAt ? Math.max(0, (now - fixAt) / 1000).toFixed(1) : '',
+  };
+}
+
+/** 알림 문구 — 같은 측위에서 여러 구역이 걸리면 유형을 묶어 한 번에 말한다 */
+function gnssZoneAlertText(alerts){
+  const types = kind => Array.from(new Set(alerts.filter(a => a.kind === kind).map(a => a.zone.typeLabel))).join('·');
+  const parts = [];
+  if (types('APPROACH')) parts.push('전방 ' + types('APPROACH') + ' 예상 구간입니다.');
+  if (types('ENTER'))    parts.push(types('ENTER') + ' 예상 구간에 진입했습니다.');
+  return parts.length ? parts.join(' ') + ' 수집 담당자는 SPAN/INS 상태를 확인해주세요.' : '';
+}
+
+/* ── 앱 연결 ── */
+
+/** 경로 기준 접근 판단이 가능한가 — 경로 안내 중이고, 차가 경로 위(GZ_ROUTE_MAX_OFFSET_M 안)에 있을 때만 */
+function gnssRouteAheadUsable(){
+  return isPlaying && !currentSector() && routeCoords.length >= 2 && progressInit &&
+         offRouteCount === 0 && nearestIndex.lastDistance != null &&
+         nearestIndex.lastDistance <= GZ_ROUTE_MAX_OFFSET_M;
+}
+
+/** onGps 에서 측위마다 부른다. 기록 행보다 먼저 불러야 이번 측위의 이벤트가 이번 행에 들어간다 */
+function updateGnssZones(lat, lng, acc, course){
+  if (!gzZones.length) return;
+  // 경로 진행 위치는 직전 측위 기준이다 (1초 차이 — 전방 500m 판단에는 영향이 없다).
+  const ahead = gnssRouteAheadUsable()
+    ? gnssZonesAheadOnRoute(gzZones, routeCoords, routeCum, progressIdx, GZ_APPROACH_M) : null;
+  const r = stepGnssZones(gzZones, gzState, { pt: [lat, lng], acc: acc, at: lastFixAt, course: course }, Date.now(), ahead);
+  if (periodicLogTimer) gzPendingEvents = gzPendingEvents.concat(r.events).slice(-50);
+  if (r.alerts.length) announceGnssZones(r.alerts);
+}
+
+/** 기록 행에 넣을 구역 열. withEvents 면 쌓인 이벤트를 이 행에 넣고 비운다 */
+function takeGnssZoneLogFields(withEvents){
+  const events = withEvents ? gzPendingEvents : [];
+  if (withEvents) gzPendingEvents = [];
+  return gnssZoneLogFields(gzZones, gzState, gzLoadOk, lastFixAt, lastAccuracy, Date.now(), events);
+}
+
+function announceGnssZones(alerts){
+  const text = gnssZoneAlertText(alerts);
+  if (!text) return;
+  const el = $('gnss-banner');
+  if (el){
+    $('gnss-banner-text').textContent = '📡 ' + text;
+    el.classList.add('on');
+    clearTimeout(announceGnssZones._t);
+    announceGnssZones._t = setTimeout(() => el.classList.remove('on'), GZ_BANNER_MS);
+  }
+  speakInfo(text.replace('SPAN/INS', 'SPAN INS'));   // 음성 안내가 꺼져 있으면 말하지 않는다
+}
+
+async function loadGnssZones(){
+  let fileList = [];
+  try {
+    const res = await fetch('./gnss_zones.json?ts=' + Date.now(), { cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    fileList = Array.isArray(d) ? d : (d && d.zones) || [];
+    gzLoadOk = true;
+  } catch (e){
+    console.warn('gnss_zones.json 없음:', e && e.message);
+    gzLoadOk = false;
+  }
+  gnssFileZonesRaw = fileList;
+  applyGnssZoneLists();
+  if (gzLoadOk === false && gzDeviceCount) gzLoadOk = true;   // 이 기기 등록만으로도 판정은 할 수 있다
+}
+
+function deviceGnssZonesRaw(){
+  const d = lsGet(K.gnssZones, null);
+  return (d && Array.isArray(d.zones)) ? d.zones : [];
+}
+
+/** 배포 파일 + 이 기기 등록을 합쳐 다시 만든다. 남은 구역의 판정 상태는 이어 쓴다 */
+function applyGnssZoneLists(){
+  const dev = deviceGnssZonesRaw();
+  const r = buildGnssZones(gnssFileZonesRaw, dev);
+  gzZones = r.zones;
+  gzLoadErrors = r.errors;
+  gzFileCount = gzZones.filter(z => z.source === 'file').length;
+  gzDeviceCount = gzZones.filter(z => z.source === 'device').length;
+  const keep = new Set(gzZones.map(z => z.id));
+  Object.keys(gzState.zones).forEach(id => { if (!keep.has(id)) delete gzState.zones[id]; });
+  if (r.errors.length){
+    console.warn('GNSS 예상 구역 등록 오류:', r.errors);
+    toast('⚠️ GNSS 예상 구역 ' + r.errors.length + '건을 건너뛰었습니다 — 설정 ▸ GNSS 예상 구역에서 확인', 3500);
+  }
+  renderGnssZoneState();
+  renderGnssZones();
+}
+
+function renderGnssZoneState(){
+  const el = $('gnss-zone-state');
+  if (el) el.textContent = gzLoadOk === null ? '—' : gzZones.length + '개';
+}
+
+/** 지도에 구역을 옅게 그린다 (자유주행 섹터 도형과 따로 관리) */
+function renderGnssZones(){
+  gzLayers.forEach(l => { try { l.setMap(null); } catch (_) {} });
+  gzLayers = [];
+  if (!map || typeof Tmapv3 === 'undefined') return;
+  const color = '#f97316';
+  gzZones.forEach(z => {
+    try {
+      if (z.poly){
+        gzLayers.push(new Tmapv3.Polygon({
+          paths: [z.poly.map(p => LL(p[0], p[1]))], strokeColor: color, strokeWeight: 2,
+          fillColor: color, fillOpacity: 0.08, map: map,
+        }));
+      } else {
+        gzLayers.push(new Tmapv3.Polyline({
+          path: z.path.map(p => LL(p[0], p[1])), strokeColor: color, strokeWeight: 7,
+          strokeOpacity: 0.35, map: map,
+        }));
+      }
+    } catch (e){ console.warn('GNSS 예상 구역 표시 실패:', z.id, e && e.message); }
+  });
+}
+
+/* ── 설정 ▸ GNSS 예상 구역 (등록 확인 · 이 기기 등록 가져오기/삭제 · 현재 좌표 복사) ── */
+function openGnssZoneModal(){
+  const dev = lsGet(K.gnssZones, null);
+  $('gnss-zone-summary').textContent =
+    '배포 파일(gnss_zones.json) ' + (gzLoadOk === false ? '읽기 실패' : gzFileCount + '개') +
+    ' · 이 기기 ' + gzDeviceCount + '개' +
+    (dev && dev.fileName ? ' (' + dev.fileName + ')' : '');
+  const list = $('gnss-zone-list');
+  list.textContent = '';
+  if (!gzZones.length){
+    list.textContent = '등록된 구역이 없습니다. 모든 기록은 "등록 구역 밖"으로 남습니다.';
+  }
+  gzZones.forEach(z => {
+    const row = document.createElement('div');
+    row.className = 'gz-row';
+    row.textContent = z.id + ' · ' + z.typeLabel + ' · ' + z.name +
+                      (z.source === 'device' ? ' [이 기기]' : '') + ' — ' + z.basis;
+    list.appendChild(row);
+  });
+  gzLoadErrors.forEach(msg => {
+    const row = document.createElement('div');
+    row.className = 'gz-row err';
+    row.textContent = '⚠️ ' + msg;
+    list.appendChild(row);
+  });
+  $('gnss-zone-modal').classList.add('on');
+}
+function closeGnssZoneModal(){ $('gnss-zone-modal').classList.remove('on'); }
+
+function importGnssZoneFile(file){
+  const fr = new FileReader();
+  fr.onload = () => {
+    let list;
+    try {
+      const d = JSON.parse(fr.result);
+      list = Array.isArray(d) ? d : d && d.zones;
+      if (!Array.isArray(list)) throw new Error('zones 배열 없음');
+    } catch (e){
+      toast('구역 파일을 읽지 못했습니다 — ' + (e && e.message), 3500);
+      return;
+    }
+    const r = buildGnssZones([], list);
+    if (!r.zones.length){
+      toast('쓸 수 있는 구역이 없습니다' + (r.errors.length ? ' — ' + r.errors[0] : ''), 4000);
+      return;
+    }
+    if (deviceGnssZonesRaw().length && !confirm('이 기기에 등록된 구역을 이 파일 내용으로 바꿀까요?')) return;
+    lsSet(K.gnssZones, { fileName: file.name, importedAt: new Date().toISOString(), zones: list });
+    if (gzLoadOk === false) gzLoadOk = true;
+    applyGnssZoneLists();
+    openGnssZoneModal();
+    toast('이 기기에 구역 ' + r.zones.length + '개를 등록했습니다', 2400);
+  };
+  fr.readAsText(file);
+}
+
+function clearDeviceGnssZones(){
+  if (!deviceGnssZonesRaw().length){ toast('이 기기에 등록한 구역이 없습니다'); return; }
+  if (!confirm('이 기기에만 등록한 GNSS 예상 구역을 삭제할까요? (배포 파일 구역은 그대로)')) return;
+  lsSet(K.gnssZones, null);
+  applyGnssZoneLists();
+  openGnssZoneModal();
+  toast('이 기기 등록 구역을 삭제했습니다');
+}
+
+/** 현장에서 경계 좌표를 모을 때 — 지금 측위를 [위도, 경도] 로 복사한다 */
+async function copyCurrentGnssPoint(){
+  if (!lastPos || !(Date.now() - lastFixAt <= GZ_FIX_MAX_AGE_MS)){ toast('최근 측위가 없습니다'); return; }
+  const text = '[' + lastPos[0].toFixed(6) + ', ' + lastPos[1].toFixed(6) + ']';
+  const note = ' (정확도 ' + Math.round(lastAccuracy) + 'm)';
+  try { await navigator.clipboard.writeText(text); toast('복사했습니다 ' + text + note, 3000); }
+  catch (_) { prompt('좌표를 복사하세요' + note, text); }
+}
+
 /* ══════════════════════════════════════════════════════════════
    1초 주기 GPS 스냅샷 기록
    ── 로그인 직후부터 로그아웃까지, 주행 시작/정지와 무관하게 계속 쌓인다.
       번호 / 날짜 / 시각 / GPS위치 / 도로종류 / 날씨 / 시간대 / 장소 /
-      교통밀도 / 차량속도(km/h)
+      교통밀도 / 차량속도(km/h) / (뒤에 GNSS 수신 불량 예상 구역 열 7개 — gnssZoneLogFields)
+   ── 측위가 GPS_STALE_MS 넘게 끊기면 좌표 기록을 멈추고, 멈춘 때와 다시 이어진 때를
+      'GPS 기록 중단'·'GPS 기록 복구' 행으로 한 번씩 남긴다 (오래된 좌표는 넣지 않는다).
    ══════════════════════════════════════════════════════════════ */
 const PERIODIC_LOG_INTERVAL_MS = 1000;   // Ver.2는 30초, Ver.3은 10초였다가 1초로
 const GPS_STALE_MS = 30 * 1000;              // 이보다 오래된 측위는 기록하지 않는다
 let periodicLogTimer = null;
 let lastLogAt = 0;
 let staleWarned = false;
+let lastTripIdMs = 0;
+
+/** 기록 _id — 같은 밀리초에 여러 행을 남겨도 남긴 순서대로 정렬되도록 시각 부분을 늘 키운다 */
+function newTripEntryId(){
+  lastTripIdMs = Math.max(Date.now(), lastTripIdMs + 1);
+  return lastTripIdMs + '_' + Math.random().toString(36).slice(2, 7);
+}
+
+/** 'gps-lost' | 'gps-restored' 이벤트 행. 좌표는 넣지 않는다 (끊긴 동안의 좌표는 현재 위치가 아니다) */
+async function logGpsEventEntry(kind){
+  const now = new Date();
+  await addTripEntry(Object.assign({
+    _id  : newTripEntryId(),
+    type : kind,
+    date : todayKey(now),
+    time : nowHM(now),
+  }, takeGnssZoneLogFields(false)));
+  renderLogCount();
+}
 
 function startPeriodicLogging(){
   if (periodicLogTimer) return;      // 중복 시작 시 간격이 리셋되는 것을 막는다
@@ -3079,18 +3923,24 @@ async function logGpsSnapshot(){
       staleWarned = true;
       toast('⚠️ GPS 신호가 끊겨 기록이 멈췄습니다 — 화면을 켜 두세요', 4000);
       setGpsBadge('none', 'GPS 끊김');
+      await logGpsEventEntry('gps-lost');
     }
     return;
   }
-  staleWarned = false;
   lastLogAt = Date.now();
+  if (staleWarned){
+    staleWarned = false;
+    await logGpsEventEntry('gps-restored');
+  }
   const now = new Date();
+  // 구역 열은 지금(기록 시점) 판정으로 굳힌다 — 날씨를 기다리는 사이 상태가 바뀌어도 이 행은 그대로다.
+  const zoneFields = takeGnssZoneLogFields(true);
   const sector = currentSector();
   const lg = (isPlaying && !sector) ? legs[legIdx] : null;
   const kmh = Math.max(0, (lastSpeedMs || 0) * 3.6);
 
-  const entry = {
-    _id      : Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+  const entry = Object.assign({
+    _id      : newTripEntryId(),
     type     : 'gps',
     date     : todayKey(now),
     time     : nowHM(now),
@@ -3102,7 +3952,7 @@ async function logGpsSnapshot(){
     // ITS 연동 대신 사용자가 골라둔 값. 고르지 않았으면 (미측정) placeholder.
     trafficDensity: trafficDensity,
     speedKmh : kmh.toFixed(1),
-  };
+  }, zoneFields);
 
   await addTripEntry(entry);
   renderLogCount();
@@ -3115,7 +3965,7 @@ async function logGpsSnapshot(){
        Ver.2가 구간 단위 기록을 폐기하고 주기 기록으로 바꿨다.)
    ══════════════════════════════════════════════════════════════ */
 function renderLogCount(){
-  countTripEntriesByDate(todayKey()).then(n => {
+  (APP_MODE ? countAllTripEntries() : countTripEntriesByDate(todayKey())).then(n => {
     $('log-count').textContent = n ? n + '건' : '';
   }).catch(() => {});
 }
@@ -3132,12 +3982,31 @@ async function logLogoutEntry(){
   });
 }
 
+/* 주행기록 뒤에 붙는 GNSS 수신 불량 예상 구역 열 — 기존 열·순서는 그대로 둔다 */
+const GNSS_LOG_HEADERS = ['GNSS 수신 불량 예상 구역 여부', '예상 구역 유형', '예상 구역 ID', '예상 구역명',
+                          '구역 이벤트', '휴대폰 GPS 정확도(m)', '마지막 측위 경과시간(s)'];
+
+/**
+ * 저장된 판정 값을 그대로 꺼낸다 — 지금 구역 데이터로 다시 판정하지 않는다.
+ * 이 열이 생기기 전 GPS 기록은 '미기록'(나머지 빈값), 로그아웃 행은 모두 빈값.
+ */
+function gnssLogCols(e){
+  if (e && typeof e.gzStatus === 'string'){
+    return [e.gzStatus, e.gzType || '', e.gzId || '', e.gzName || '', e.gzEvent || '', e.gpsAccM || '', e.fixAgeS || ''];
+  }
+  return [(e && e.type === 'logout') ? '' : '미기록', '', '', '', '', '', ''];
+}
+
 async function downloadTodayLog(){
   const today = todayKey();
-  const rows0 = (await getTripEntriesByDate(today))
-    .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+  // 앱: 마지막으로 드라이브에 올린(초기화한) 뒤의 기록 전부 — 자정을 넘겨도 이어진다
+  const rows0 = APP_MODE
+    ? (await getAllTripEntries()).sort((a, b) => String(a._id).localeCompare(String(b._id)))
+    : (await getTripEntriesByDate(today))
+        .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
 
   if (!rows0.length){
+    if (APP_MODE){ appPost('save', { empty: true, name: '주행기록_' + today + '.xlsx' }); return; }
     alert('오늘 기록된 주행 데이터가 아직 없습니다.\n' +
           '(로그인 후 1초마다 자동으로 GPS 위치가 기록됩니다)\n\n' +
           '기록이 안 됐다면 위치(GPS) 권한이 거부되어 있거나,\n' +
@@ -3147,15 +4016,20 @@ async function downloadTodayLog(){
 
   const loginTime = sessionStorage.getItem('nav3-login-time') || '';
   const infoRow = ['차량', vehicle, '이름', user, '입장시각', loginTime];
-  const headers = ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','교통밀도','차량속도(km/h)'];
+  const headers = ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','교통밀도','차량속도(km/h)']
+    .concat(GNSS_LOG_HEADERS);
 
   const rows = rows0.map((e, i) => {
     if (e.type === 'logout'){
-      return [i + 1, e.date, e.time, e.place || '—', '—', '—', '—', '로그아웃', '—', '—'];
+      return [i + 1, e.date, e.time, e.place || '—', '—', '—', '—', '로그아웃', '—', '—'].concat(gnssLogCols(e));
+    }
+    if (e.type === 'gps-lost' || e.type === 'gps-restored'){
+      return [i + 1, e.date, e.time, '—', '—', '—', '—',
+              e.type === 'gps-lost' ? 'GPS 기록 중단' : 'GPS 기록 복구', '—', '—'].concat(gnssLogCols(e));
     }
     return [i + 1, e.date, e.time, e.pos || '—',
             e.roadType || '—', e.weather || '—', e.timeOfDay || '—',
-            e.place || '—', e.trafficDensity || TRAFFIC_PLACEHOLDER, e.speedKmh || '—'];
+            e.place || '—', e.trafficDensity || TRAFFIC_PLACEHOLDER, e.speedKmh || '—'].concat(gnssLogCols(e));
   });
 
   const aoa = [infoRow, [], headers].concat(rows);
@@ -3164,9 +4038,20 @@ async function downloadTodayLog(){
     try {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [{wch:6},{wch:12},{wch:10},{wch:20},
-                     {wch:12},{wch:8},{wch:8},{wch:8},{wch:22},{wch:14}];
+                     {wch:12},{wch:8},{wch:8},{wch:8},{wch:22},{wch:14},
+                     {wch:22},{wch:14},{wch:14},{wch:20},{wch:18},{wch:12},{wch:14}];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, '주행기록');
+      if (APP_MODE){
+        // 하루에 여러 번 올려도 드라이브에서 덮어쓰지 않게 시각까지 붙인다
+        const n = new Date();
+        const stamp = today + '_' + String(n.getHours()).padStart(2, '0') + String(n.getMinutes()).padStart(2, '0');
+        appSave('주행기록_' + stamp + '.xlsx',
+                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }),
+                { resetUpTo: String(rows0[rows0.length - 1]._id), vehicle: vehicle });
+        return;
+      }
       XLSX.writeFile(wb, '주행기록_' + today + '.xlsx');
       return;
     } catch (e){ console.warn('.xlsx 실패 → CSV로 대체:', e); }
@@ -3190,6 +4075,7 @@ async function clearTodayLog(){
 }
 
 function downloadBlob(text, filename, type){
+  if (APP_MODE){ appSave(filename, type, textToBase64(text)); return; }
   const url = URL.createObjectURL(new Blob([text], { type: type }));
   const a = document.createElement('a');
   a.href = url; a.download = filename;
@@ -3743,7 +4629,7 @@ function updateSectorDriving(lat, lng){
     sectorOutsideSpoken = false;
   } else if (!sectorOutsideSpoken){
     sectorOutsideSpoken = true;
-    speak('구역을 벗어났습니다', true);
+    speakInfo('구역을 벗어났습니다', true);
     toast('⚠️ 구역을 벗어났습니다 — 구역 안으로 돌아가세요', 3000);
   }
 }
@@ -3872,7 +4758,7 @@ function clearOverviewLayers(){
 }
 
 /** 구간 하나의 경로 좌표만 얻어온다 (현재 화면의 경로 상태는 건드리지 않는다) */
-async function fetchLegCoords(leg){
+async function fetchLegCoords(leg, start){
   const fixed = normalizeFixedRoute(FIXED_ROUTES[leg.id]);
   if (fixed && fixed.coords.length >= 2) return fixed.coords.map(p => p.slice());
 
@@ -3893,6 +4779,7 @@ async function fetchLegCoords(leg){
     sort         : 'index',
   });
   if (wps.length) body.set('passList', wps.map(w => w[1] + ',' + w[0]).join('_'));
+  applyStartParams(body, start);   // 다음 구간 미리보기만 넘긴다 — 전체 보기는 방향을 모른다
 
   const res = await fetch(TMAP.routes, {
     method : 'POST',
@@ -4904,7 +5791,7 @@ function togglePlay(){
       legStartPos = lastPos ? lastPos.slice() : null;
     }
     if (sector){
-      speak((sector.name || '구역') + ' 자유주행을 시작합니다', true);
+      speakInfo((sector.name || '구역') + ' 자유주행을 시작합니다', true);
     } else {
       const leg = legs[legIdx];
       speak((leg && leg.e ? leg.e : '목적지') + ' 방면으로 출발합니다', true);
@@ -4921,6 +5808,8 @@ function togglePlay(){
   renderControls();
   saveCheckpoint(true);
   saveSectorTrail(true);
+  appPostSelection();
+  appPost('play', { playing: isPlaying });
 }
 
 /* ══════════════════════════════════════════════════════════════
@@ -4984,6 +5873,7 @@ function submitLogin(){
 async function logout(){
   stopPeriodicLogging();
   try { await logLogoutEntry(); } catch (_) {}
+  appPost('logout', {});   // 차량 화면을 입장 전 화면으로 돌린다
   sessionStorage.removeItem(K.session);
   sessionStorage.removeItem('nav3-login-time');
   lsRemove(K.checkpoint);
@@ -5018,6 +5908,7 @@ async function enterApp(){
 
   // routes.json(Ver.2 경로 원본)과 SDK를 함께 준비한다.
   const routesReady = loadRoutesJson();
+  loadGnssZones();   // GNSS 수신 불량 예상 구역 — 다 읽기 전 기록 행은 '판정 불가'로 남는다
 
   // 지도 로딩과 무관하게 시나리오 UI를 먼저 띄운다.
   restoringCheckpoint = true;
@@ -5026,6 +5917,9 @@ async function enterApp(){
   restoringCheckpoint = false;
   startGps();
   startPeriodicLogging();   // 로그인 직후부터 상시 기록 (주행 시작 여부와 무관)
+  // 휴대폰 화면이 주인 — 앱은 이 재생·음성 상태에 맞춘다 (예전 상태가 남아 어긋나지 않게)
+  appPost('ready', { vehicle: vehicle, user: user, appVer: APP_VER, playing: isPlaying, voice: ttsOn });
+  appPostSelection();
 
   await routesReady;
   // 이 기기에서 수정한 경로는 원본 위에 덮어쓴다.
@@ -5055,6 +5949,8 @@ async function enterApp(){
     toast('TMAP 벡터 지도를 불러오지 못했습니다 — ' + ((e && e.message) || 'appKey·등록 도메인·WebGL을 확인하세요'), 6000);
     return;
   }
+
+  renderGnssZones();   // 구역 파일을 지도보다 먼저 읽었으면 여기서 그린다
 
   // 지도가 준비된 뒤에 현재 시나리오를 그린다.
   if (currentSector()){
@@ -5089,6 +5985,7 @@ function bindEvents(){
   /* header */
   $('btn-tts').onclick = () => {
     ttsOn = !ttsOn;
+    appPost('voice', { on: ttsOn });
     if (!ttsOn && window.speechSynthesis) window.speechSynthesis.cancel();
     renderTts();
     saveCheckpoint(true);
@@ -5157,6 +6054,20 @@ function bindEvents(){
   };
   $('mi-sector-roads').onclick = () => { toggleSectorRoads(); closeMenu(); };
   $('mi-trail-retention').onclick = () => { closeMenu(); openTrailRetentionModal(); };
+  $('mi-gnss-zones').onclick = () => { closeMenu(); openGnssZoneModal(); };
+  if (APP_MODE) $('mi-app-status').classList.remove('hidden');
+  $('mi-app-status').onclick = () => { closeMenu(); appPost('status', {}); };
+  $('gnss-zone-close').onclick = closeGnssZoneModal;
+  $('gnss-zone-modal').onclick = e => { if (e.target.id === 'gnss-zone-modal') closeGnssZoneModal(); };
+  $('gnss-zone-copy').onclick = copyCurrentGnssPoint;
+  $('gnss-zone-clear').onclick = clearDeviceGnssZones;
+  $('gnss-zone-import').onclick = () => $('gnss-zone-input').click();
+  $('gnss-zone-input').onchange = e => {
+    const f = e.target.files && e.target.files[0];
+    if (f) importGnssZoneFile(f);
+    e.target.value = '';
+  };
+  $('gnss-banner').onclick = () => $('gnss-banner').classList.remove('on');
   $('trail-retention-cancel').onclick = closeTrailRetentionModal;
   $('trail-retention-save').onclick = saveTrailRetentionModal;
   $('trail-retention-modal').onclick = e => { if (e.target.id === 'trail-retention-modal') closeTrailRetentionModal(); };

@@ -56,6 +56,8 @@ function makeApp(legs){
   });
   const store = {};
   const src = `
+    // 브라우저에서 연 경우와 같게 — Android 앱 연결(NavApp)이 없다
+    const APP_MODE = false; let appEchoOff = false; function appPost(){} function appPostSelection(){} function appSave(){} function textToBase64(){ return ''; }
     ${CONSTS.map(extractConst).join('\n')}
     const K = { panelFolded: 'nav3-panel-folded' };
     const SCENARIOS = { 강남: { a: { name: 'ㄹ자 그리드' } } };
@@ -84,6 +86,7 @@ function makeApp(legs){
     function $(id){ return __el(id); }
     const handleViewportChange = __ctxViewport;
     // applyLeg는 화면의 "현재 구간" 표시를 갱신한다 — 접힌 상태여도 똑같이 갱신된다.
+    function legTransitionStart(){ return {}; }   // 출발 방향은 start_heading.test.js 에서 따로 본다
     function applyLeg(){ $('cur-idx').textContent = (legIdx + 1) + ' / ' + legs.length + ' · ' + legs[legIdx].id; }
     ${FUNCS.map(extractFunction).join('\n')}
     applyLeg();

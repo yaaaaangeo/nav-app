@@ -1,0 +1,368 @@
+package com.navapp.auto.phone
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.location.Location
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.util.Log
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import com.navapp.auto.AppState
+import com.navapp.auto.location.LocationService
+import com.navapp.auto.nav.Guidance
+import org.json.JSONObject
+
+/**
+ * 휴대폰 화면 — 배포된 웹앱을 그대로 띄운다 (지역·시나리오·구간 선택, 설정, 로그인, 기록, 엑셀, GNSS, 경로 수정).
+ *
+ * 웹앱은 이 앱 안에서 열리면(window.NavApp 이 있으면) '앱 연결 모드'로 돈다:
+ *   · 휴대폰 GPS 는 Android 가 받아 웹에 넘긴다 (GPS 하나만 쓴다)
+ *   · 자동 구간 전환·회전 음성·차량 화면은 Android 가 맡고, 웹 화면이 따라간다
+ *   · 엑셀·설정 파일은 Android 가 다운로드 폴더에 저장한다
+ * 연결 규약은 index.html 의 'Android 앱 연결' 주석에 있다.
+ *
+ * 띄우는 주소: 디버그 빌드는 테스트 저장소, 배포 빌드는 실사용 주소.
+ * (디버그 빌드는 `adb shell am start -n com.navapp.auto/.phone.WebActivity --es webUrl <주소>` 로 바꿀 수 있다)
+ */
+class WebActivity : Activity() {
+
+    private lateinit var web: WebView
+    private var lastFixSent: Location? = null
+    private var lastLegKey: String? = null
+    private var lastGuidance: Boolean? = null
+    private var lastVoice: Boolean? = null
+    private var fileCallback: ValueCallback<Array<Uri>>? = null
+    private var lastUploadSeq = AppState.uploadRequestSeq
+    /** 지금 만드는 엑셀이 차량 화면 버튼에서 요청된 것인가 (그러면 공유 창을 띄우지 않는다) */
+    private var uploadFromCar = false
+    /** 디버그: 입장하면 드라이브 시험 업로드 한 번 (`--ez driveTest true`) — 이름 앞에 '시험_', 기록은 지우지 않는다 */
+    private var driveTestPending = false
+    private var driveTest = false
+    private val stateListener: () -> Unit = { pushToWeb() }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        AppState.init(this)
+        // 웹앱은 열 때마다 입장(차량·이름)을 다시 한다 — 입장 전까지 차량 화면은 입장 대기 화면
+        AppState.setSession(null)
+        // 웹앱의 '화면 꺼짐 방지'를 앱이 맡는다
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val url = webUrl()
+
+        web = WebView(this)
+        setContentView(web)
+        // 휴대폰 화면이 꺼져도(차량 주행 중 보통 그렇다) 웹앱이 멈추지 않게 —
+        // 기본값이면 화면이 꺼질 때 웹 렌더러가 얼어 1초 기록·차량 버튼(엑셀 → 드라이브)이 멈춘다
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        if (debuggable()) WebView.setWebContentsDebuggingEnabled(true)
+        web.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true          // localStorage·IndexedDB (로그인·기록·경로 수정)
+            cacheMode = WebSettings.LOAD_DEFAULT
+            setGeolocationEnabled(false)      // GPS 는 Android 가 넘긴다
+            mediaPlaybackRequiresUserGesture = true
+            userAgentString = "$userAgentString NavAppAndroid/${packageManager.getPackageInfo(packageName, 0).versionName}"
+        }
+        web.addJavascriptInterface(Bridge(), "NavApp")
+        val base = Uri.parse(url)
+        // 디버그 빌드: 배포 전 웹앱(앱에 넣은 저장소 index.html)을 배포 주소 그대로 보여 준다.
+        // 주소(github.io)가 같아 TMAP 키가 그대로 동작하고, WebView 저장 공간은 휴대폰 브라우저와 분리돼 실사용에 영향이 없다.
+        // `--ez remoteWeb true` 로 실행하면 배포된 웹앱을 그대로 연다.
+        driveTestPending = debuggable() && intent?.getBooleanExtra("driveTest", false) == true
+        val localWeb = debuggable() && intent?.getBooleanExtra("remoteWeb", false) != true
+        // 웹 화면과 Android 가 반드시 같은 routes.json 을 쓴다 — 다르면 웹에서 고른 구간을 Android 가 찾지 못한다
+        if (localWeb) AppState.useBundledRoutes()      // 앱에 넣은 웹앱 = 앱에 넣은 routes.json
+        else AppState.refreshRoutesFromWeb(url)        // 배포된 웹앱 = 같은 주소의 routes.json
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                if (!localWeb) return null
+                val u = request.url
+                val path = u.path ?: return null
+                val root = base.path ?: "/"
+                if (u.host != base.host || !path.startsWith(root)) return null
+                return when (val rel = path.removePrefix(root)) {
+                    "", "index.html" -> asset("index.html", "text/html")
+                    "routes.json", "gnss_zones.json", "hd_roads.json" -> asset(rel, "application/json")
+                    // 서비스워커가 배포된 옛 index.html 을 캐시해 바꿔치기하지 못하게 등록을 막는다
+                    "sw.js" -> WebResourceResponse("text/javascript", "utf-8", 404, "Not Found", emptyMap(),
+                        java.io.ByteArrayInputStream(ByteArray(0)))
+                    else -> null
+                }
+            }
+
+            // 같은 웹앱 안의 이동만 여기서 열고, 다른 사이트는 브라우저로
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                val target = request.url
+                if (target.host == Uri.parse(url).host) return false
+                runCatching { startActivity(Intent(Intent.ACTION_VIEW, target)) }
+                return true
+            }
+        }
+        web.webChromeClient = object : WebChromeClient() {
+            // <input type="file"> — 설정 가져오기·GNSS 구역 가져오기
+            override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                fileCallback?.onReceiveValue(null)
+                fileCallback = cb
+                return try {
+                    @Suppress("DEPRECATION") startActivityForResult(params.createIntent(), REQ_FILE)
+                    true
+                } catch (e: Exception) {
+                    fileCallback = null
+                    false
+                }
+            }
+        }
+        web.loadUrl(url)
+
+        AppState.webAlive = true
+        AppState.addListener(stateListener)
+        ensureLocation()
+        if (Build.VERSION.SDK_INT >= 33) {
+            // 제스처 뒤로 가기(Android 13+) — 앱을 닫지 않고 뒤로 보낸다
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+                moveTaskToBack(true)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        AppState.webAlive = false
+        AppState.removeListener(stateListener)
+        LocationService.stop(this, holder = "phone")
+        web.destroy()
+        super.onDestroy()
+    }
+
+    /** 뒤로 가기는 앱을 닫지 않고 뒤로 보낸다 — 기록·안내가 이어진다 (Android 12 이하) */
+    @SuppressLint("GestureBackNavigation")   // Android 13+ 는 onCreate 에서 OnBackInvokedCallback 으로 처리한다
+    @Deprecated("Activity 기본 API")
+    override fun onBackPressed() {
+        moveTaskToBack(true)
+    }
+
+    /* ── 앱 → 웹 ── */
+
+    /** 상태가 바뀔 때마다 웹에 필요한 것만 보낸다 */
+    private fun pushToWeb() {
+        val loc = AppState.location
+        if (loc != null && loc !== lastFixSent) {
+            lastFixSent = loc
+            call("onFix", JSONObject().apply {
+                put("lat", loc.latitude); put("lng", loc.longitude); put("acc", loc.accuracy.toDouble())
+                if (loc.hasSpeed()) put("speed", loc.speed.toDouble())
+                if (loc.hasBearing() && loc.hasSpeed() && loc.speed > 0.5f) put("heading", loc.bearing.toDouble())
+            })
+        }
+        val sel = AppState.selection
+        val legKey = sel?.let { it.scenario.key + "#" + it.scenario.legs.indexOf(it.leg) }
+        if (legKey != lastLegKey) {
+            // 앱이 스스로 다음 구간으로 넘어갔을 때만 웹 화면을 옮긴다 (웹이 고른 것은 웹이 이미 보여 주고 있다)
+            if (sel != null && AppState.lastChangeAutomatic) {
+                call("onLegAdvanced", JSONObject().put("key", sel.scenario.key).put("legIndex", sel.scenario.legs.indexOf(sel.leg)))
+            }
+            lastLegKey = legKey
+        }
+        val g = AppState.guidance.active
+        if (g != lastGuidance) {
+            if (lastGuidance != null) call("onGuidance", JSONObject().put("active", g))
+            lastGuidance = g
+        }
+        val v = AppState.guidance.voiceOn
+        if (v != lastVoice) {
+            if (lastVoice != null) call("onVoice", JSONObject().put("on", v))
+            lastVoice = v
+        }
+        if (AppState.uploadRequestSeq != lastUploadSeq) {
+            // 차량 화면의 '엑셀 → 드라이브' 버튼 — 웹앱이 오늘 엑셀을 만들어 save 로 넘겨준다
+            lastUploadSeq = AppState.uploadRequestSeq
+            uploadFromCar = true
+            web.evaluateJavascript("typeof downloadTodayLog === 'function' && downloadTodayLog()", null)
+        }
+    }
+
+    private fun call(fn: String, data: JSONObject) {
+        val arg = JSONObject.quote(data.toString())
+        web.evaluateJavascript("window.NavAppBridge && window.NavAppBridge.$fn($arg)", null)
+    }
+
+    private fun note(text: String) = call("onNote", JSONObject().put("text", text))
+
+    /* ── 웹 → 앱 ── */
+
+    private inner class Bridge {
+        /** 웹이 보내는 모든 요청 — 메인 스레드에서 처리한다 */
+        @JavascriptInterface
+        fun post(type: String, json: String) {
+            web.post { handle(type, runCatching { JSONObject(json) }.getOrElse { JSONObject() }) }
+        }
+    }
+
+    private fun handle(type: String, d: JSONObject) {
+        when (type) {
+            "ready" -> {
+                AppState.setSession(d.optString("vehicle") to d.optString("user"))
+                ensureLocation()
+                // 휴대폰 화면이 주인 — 재생·음성 상태를 웹에 맞춘다 (예전 상태가 남아 있어도 어긋나지 않게)
+                if (d.has("voice") && d.optBoolean("voice") != AppState.guidance.voiceOn) AppState.setVoice(d.optBoolean("voice"))
+                if (d.has("playing")) {
+                    val playing = d.optBoolean("playing")
+                    if (playing && !AppState.guidance.active) AppState.resumeGuidance()
+                    if (!playing && AppState.guidance.active) AppState.stopGuidance(Guidance.StopReason.USER)
+                }
+                // 웹 화면과 앱의 처음 상태를 맞춘다
+                lastGuidance = null; lastVoice = null
+                pushToWeb()
+                if (driveTestPending) {
+                    driveTestPending = false
+                    driveTest = true; uploadFromCar = true
+                    web.evaluateJavascript("downloadTodayLog()", null)
+                }
+            }
+            "select" -> AppState.selectFromWeb(
+                key = d.optString("key"),
+                legId = d.optString("legId").takeIf { it.isNotEmpty() && it != "null" },
+                legIndex = d.optInt("legIndex", 0),
+                sector = d.optBoolean("sector"),
+            ).also { AppState.note?.let { note(it) } }
+            "play" -> {
+                if (d.optBoolean("playing")) {
+                    if (!AppState.startGuidance() && AppState.note == null) note("차량 안내를 시작할 수 없습니다")
+                } else {
+                    AppState.stopGuidance(Guidance.StopReason.USER)
+                }
+            }
+            "voice" -> AppState.setVoice(d.optBoolean("on", true))
+            "speak" -> AppState.speakInfo(d.optString("text"))
+            "save" -> onSave(d)
+            "status" -> startActivity(Intent(this, MainActivity::class.java))
+            "logout" -> AppState.setSession(null)
+            else -> Log.w(TAG, "알 수 없는 요청: $type")
+        }
+    }
+
+    /**
+     * 웹앱이 만든 파일 저장 — 다운로드 폴더에 두고,
+     * 주행기록 엑셀은 구글 드라이브 Torres/<n호차>/ 에도 올린다.
+     * 휴대폰에서 누른 저장은 공유 창도 띄우고, 차량 버튼으로 만든 것은 결과를 차량 화면에 알린다.
+     */
+    private fun onSave(d: JSONObject) {
+        val fromCar = uploadFromCar
+        val test = driveTest
+        uploadFromCar = false; driveTest = false
+        val name = (if (test) "시험_" else "") + d.optString("name", "파일")
+        if (d.optBoolean("empty")) {
+            val msg = "오늘 기록된 주행 데이터가 아직 없습니다"
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+            if (fromCar) AppState.carMessage(msg)
+            return
+        }
+        val mime = d.optString("mime", "application/octet-stream")
+        val bytes = android.util.Base64.decode(d.optString("base64"), android.util.Base64.DEFAULT)
+        val drive = name.startsWith("주행기록_") || test
+        val r = FileSaver.save(this, name, mime, bytes)
+        Log.i(TAG, "저장: $name ${bytes.size}B → ${r ?: "실패"} (차량 버튼=$fromCar)")
+        if (r == null) Toast.makeText(this, "파일을 저장하지 못했습니다", Toast.LENGTH_LONG).show()
+        else {
+            Toast.makeText(this, "다운로드 폴더에 저장했습니다: $name", Toast.LENGTH_LONG).show()
+            // 주행기록은 드라이브로 올라가므로 공유 창을 띄우지 않는다 (공유 창이 덮고 있으면 구글 허용 결과도 늦게 온다)
+            if (!fromCar && !drive) FileSaver.share(this, r, mime)
+        }
+        if (drive) {
+            // 드라이브에 올라간 뒤에만 기록을 초기화한다 — 실패하면 기록이 그대로 남아 다시 올릴 수 있다
+            val resetUpTo = d.optString("resetUpTo").takeIf { it.isNotEmpty() && !test }
+            // 폴더는 입장할 때 고른 차량 — 엑셀을 만든 웹앱의 값을 먼저 쓴다. 모르면 올리지 않는다 (엉뚱한 폴더 방지)
+            val vehicle = d.optString("vehicle").ifBlank { AppState.session?.first.orEmpty() }
+            if (vehicle.isBlank()) {
+                val msg = "차량을 알 수 없어 드라이브에 올리지 않았습니다 — 다시 입장해 주세요 (기록은 그대로 있습니다)"
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                AppState.carMessage(msg)
+                return
+            }
+            DriveUploader.upload(this, name, mime, bytes, vehicle) { ok, msg ->
+                if (ok && resetUpTo != null) call("onUploaded", JSONObject().put("upTo", resetUpTo))
+                val text = if (ok && resetUpTo != null) "$msg — 기록을 초기화했습니다" else msg
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+                AppState.carMessage(text)
+            }
+        }
+    }
+
+    /* ── 권한·위치 ── */
+
+    private fun ensureLocation() {
+        if (LocationService.hasLocationPermission(this)) {
+            LocationService.start(this, holder = "phone")
+        } else {
+            val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
+            requestPermissions(perms.toTypedArray(), REQ_PERM)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_PERM) {
+            if (LocationService.hasLocationPermission(this)) LocationService.start(this, holder = "phone")
+            else Toast.makeText(this, "위치 권한이 없으면 GPS 기록과 안내를 할 수 없습니다", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    @Deprecated("Activity 기본 API")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        Log.i(TAG, "onActivityResult req=$requestCode result=$resultCode")
+        if (requestCode == REQ_FILE) {
+            fileCallback?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data))
+            fileCallback = null
+        }
+        if (requestCode == DriveUploader.REQ_AUTH) DriveUploader.onAuthResult(this, data)
+    }
+
+    /* ── 띄울 주소 ── */
+
+    /**
+     * 디버그 빌드의 주소 바꾸기(--es webUrl)는 그 실행 한 번만 쓰고 저장하지 않는다
+     * — 시험용 주소(localhost 등)가 남아 다음에 열 때 지도가 안 뜨는 일이 없게.
+     */
+    private fun webUrl(): String {
+        getSharedPreferences("dev", MODE_PRIVATE).edit().clear().apply()   // 예전 버전이 저장해 둔 값 정리
+        if (debuggable()) return intent?.getStringExtra("webUrl") ?: TEST_URL
+        return PROD_URL
+    }
+
+    private fun debuggable() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
+    private fun asset(name: String, mime: String): WebResourceResponse? = try {
+        WebResourceResponse(mime, "utf-8", assets.open(name)).apply {
+            responseHeaders = mapOf("Cache-Control" to "no-store")
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "앱에 넣은 $name 없음 — 배포본을 쓴다", e)
+        null
+    }
+
+    private companion object {
+        const val TAG = "WebActivity"
+        const val REQ_PERM = 11
+        const val REQ_FILE = 12
+        /** 기사들이 쓰는 실사용 배포 주소 (GitHub Pages, Version3) */
+        const val PROD_URL = "https://yaaaaangeo.github.io/nav-app/"
+        /** 시험용 저장소 (실사용과 저장 공간을 나눠 쓴다) */
+        const val TEST_URL = "https://yaaaaangeo.github.io/nav-app-tmapv3-test/"
+    }
+}

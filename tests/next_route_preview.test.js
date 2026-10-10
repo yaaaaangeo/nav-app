@@ -45,6 +45,8 @@ function makeApp(opts){
   opts = opts || {};
   const drawn = [], removed = [], fetched = [];
   const src = `
+    // 브라우저에서 연 경우와 같게 — Android 앱 연결(NavApp)이 없다
+    const APP_MODE = false; let appEchoOff = false; function appPost(){} function appPostSelection(){} function appSave(){} function textToBase64(){ return ''; }
     ${CONSTS.map(extractConst).join('\n')}
     let legs = __legs, legIdx = __legIdx, editMode = __editMode;
     let nextLine = null, nextPreviewFor = null;
@@ -73,6 +75,7 @@ function makeApp(opts){
       this.o = o; __drawn.push(o);
       this.setMap = function(m){ if (m === null) __removed.push(o); };
     } };
+    function legTransitionStart(){ return {}; }
     async function fetchLegCoords(leg){
       __fetched.push(leg.id);
       if (__fetchFails) throw new Error('HTTP 500');

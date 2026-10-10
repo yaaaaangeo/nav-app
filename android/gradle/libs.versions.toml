@@ -1,0 +1,18 @@
+[versions]
+agp = "9.4.1"
+carApp = "1.7.0"
+maplibre = "13.6.1"
+playAuth = "22.0.0"     # 구글 드라이브 업로드 권한 (AuthorizationClient)     # 차량 화면 배경지도 엔진 (오픈소스, BSD)          # androidx.car.app 최신 안정판 (2025-07-16)
+junit = "4.13.2"
+orgJson = "20260814"      # 단위 테스트에서 android.jar 의 빈 org.json 대신 실제 구현을 쓴다
+
+[libraries]
+car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
+car-app-projected = { module = "androidx.car.app:app-projected", version.ref = "carApp" }
+maplibre = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+play-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "playAuth" }
+junit = { module = "junit:junit", version.ref = "junit" }
+org-json = { module = "org.json:json", version.ref = "orgJson" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
