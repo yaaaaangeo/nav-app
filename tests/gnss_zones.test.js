@@ -80,7 +80,10 @@ function makeApp(opts = {}){
     function alert(){}
     const sessionStorage = { getItem(){ return '09:00:00'; } };
     function downloadBlob(text, name){ __app.downloads.push({ text, name }); }
-    ${opts.noXlsx ? '' : `const XLSX = {
+    ${opts.noXlsx
+      // 엑셀 라이브러리를 받지 못한 경우(인터넷 없음) — 내보낼 때 받아 보고 실패하면 CSV
+      ? `const XLSX_LOAD_TIMEOUT_MS = 0; function setTimeout(f){ f(); } function loadXlsx(){ __app.xlsxTried = true; return Promise.resolve(null); }`
+      : `const XLSX = {
       utils: { aoa_to_sheet(aoa){ __app.sheets.push(aoa); return {}; }, book_new(){ return {}; }, book_append_sheet(){} },
       writeFile(){},
     };`}
@@ -390,4 +393,6 @@ test('내보내기: CSV 로 내려받아도 XLSX 와 같은 표', async () => {
   }).join(',')).join('\r\n');
   assert.strictEqual(csv, expected);
   assert.match(c.downloads[0].name, /\.csv$/);
+  assert.strictEqual(c.xlsxTried, true, '엑셀 라이브러리가 아직 없으면 내보낼 때 한 번 받아 본다');
+  assert.notStrictEqual(x.xlsxTried, true, '이미 받아 둔 경우 다시 받지 않는다');
 });

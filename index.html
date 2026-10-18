@@ -57,7 +57,7 @@ var DEFAULT_APPKEY = 'V2ZBpvQJzZ9DPdRuHNdsW8FRQQwJoNcTaVZzpzYe';
   }catch(e){ /* 키가 없으면 설정 화면에서 입력받는다 */ }
 })();
 </script>
-<script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js"></script>
+<!-- 엑셀(SheetJS)은 주행기록을 내보낼 때만 쓴다 — 첫 화면을 막지 않게 입장 뒤에 받는다 (loadXlsx) -->
 <style>
 :root{
   --bg:#0a0a0f; --panel:#12141d; --card:#191c28; --card2:#1f2331;
@@ -1143,6 +1143,7 @@ let carHeading = 0;
 /* 경로 */
 let routeCoords = [];        // [[lat,lng], ...]
 let routeCum = [];           // 각 좌표까지의 누적 거리(m)
+let routeLL = null;          // { src: 그린 routeCoords 배열, path: LatLng 목록 } — 측위마다 LatLng 를 다시 만들지 않게
 let routeSteps = [];         // 안내 지점 [{lat,lng,turnType,label,icon,road,desc,atMeters}]
 let routeTotalM = 0, routeTotalSec = 0;   // API가 알려준 총 거리(m) / 총 소요(초)
 let routeGeoM = 0;                        // 경로 좌표로 계산한 총 거리(m) — 진행률 기준
@@ -2158,6 +2159,7 @@ function drawRouteLines(){
   // 실제 경로가 올라오면 미리보기 선은 역할을 마친다.
   clearNextRoutePreview();
   const path = routeCoords.map(c => LL(c[0], c[1]));
+  routeLL = { src: routeCoords, len: routeCoords.length, path: path };
 
   passedLine = new Tmapv3.Polyline({
     path: [path[0], path[0]], strokeColor: '#6b7280', strokeWeight: 7, strokeOpacity: 0.95, map: map,
@@ -2175,10 +2177,17 @@ function repaintProgress(){
   const a = routeCoords[seg], b = routeCoords[seg + 1];
   const len = (routeCum[seg + 1] - routeCum[seg]) || 0;
   const t = len > 0 ? Math.max(0, Math.min(1, (progressM - routeCum[seg]) / len)) : 0;
-  const cut = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const cutLL = LL(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+  // 그릴 때 만든 LatLng 를 그대로 나눠 쓴다 (경로가 바뀌었으면 새로 만든다)
+  if (!routeLL || routeLL.src !== routeCoords || routeLL.len !== routeCoords.length){
+    routeLL = { src: routeCoords, len: routeCoords.length, path: routeCoords.map(c => LL(c[0], c[1])) };
+  }
+  const path = routeLL.path;
   try {
-    passedLine.setPath(routeCoords.slice(0, seg + 1).concat([cut]).map(c => LL(c[0], c[1])));
-    remainLine.setPath([cut].concat(routeCoords.slice(seg + 1)).map(c => LL(c[0], c[1])));
+    const passed = path.slice(0, seg + 1); passed.push(cutLL);
+    const remain = path.slice(seg + 1); remain.unshift(cutLL);
+    passedLine.setPath(passed);
+    remainLine.setPath(remain);
   } catch (_) {}
 }
 
@@ -2661,7 +2670,7 @@ function applyFixedRoute(route, sLL, eLL, legId){
 
 function clearRoute(){
   clearMapLayers();
-  routeCoords = []; routeCum = []; routeSteps = [];
+  routeCoords = []; routeCum = []; routeSteps = []; routeLL = null;
   routeTotalM = 0; routeTotalSec = 0; routeGeoM = 0;
   activeRouteLegId = null;
   routeIsFallback = false; routeEndJoined = false;
@@ -4594,6 +4603,30 @@ function gnssLogCols(e){
   return [(e && e.type === 'logout') ? '' : '미기록', '', '', '', '', '', ''];
 }
 
+/* 엑셀 라이브러리(SheetJS, 약 900KB) — 예전엔 <head> 에서 바로 받아 첫 화면 전에 해석했다.
+   내보낼 때만 쓰므로 입장 뒤(XLSX_PRELOAD_DELAY_MS) 미리 받아 두고, 그 전에 내보내면 그때 받는다.
+   미리 받아 두는 것은 주행 중 인터넷이 끊겨도 엑셀로 내보낼 수 있게 하려는 것. */
+const XLSX_SRC = 'https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js';
+const XLSX_PRELOAD_DELAY_MS = 5000;
+const XLSX_LOAD_TIMEOUT_MS = 20000;
+let xlsxLoading = null;
+
+/** SheetJS 를 한 번만 받는다. 받으면 XLSX, 실패하면 null (다음 호출에서 다시 시도) */
+function loadXlsx(){
+  if (typeof XLSX !== 'undefined') return Promise.resolve(XLSX);
+  if (!xlsxLoading){
+    xlsxLoading = new Promise(resolve => {
+      const s = document.createElement('script');
+      s.src = XLSX_SRC;
+      s.async = true;
+      s.onload = () => resolve(typeof XLSX !== 'undefined' ? XLSX : null);
+      s.onerror = () => { s.remove(); xlsxLoading = null; resolve(null); };
+      document.head.appendChild(s);
+    });
+  }
+  return xlsxLoading;
+}
+
 async function downloadTodayLog(){
   const today = todayKey();
   // 앱: 마지막으로 드라이브에 올린(초기화한) 뒤의 기록 전부 — 자정을 넘겨도 이어진다
@@ -4631,6 +4664,8 @@ async function downloadTodayLog(){
 
   const aoa = [infoRow, [], headers].concat(rows);
 
+  // 입장 뒤 미리 받아 두지만, 아직이면 여기서 기다린다 (못 받으면 CSV 로)
+  if (typeof XLSX === 'undefined') await Promise.race([loadXlsx(), new Promise(r => setTimeout(r, XLSX_LOAD_TIMEOUT_MS))]);
   if (typeof XLSX !== 'undefined'){
     try {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -5154,6 +5189,8 @@ function renderSectorRoads(){
   }
   // 오전·오후 주행 현황은 '구역 내 길 표시'를 꺼도 보여 준다 (달린 도로만 그리므로 가볍다).
   // 미주행 도로(파랑) 위에 올리고, 궤적은 그 위로 다시 올린다.
+  // 도로 레이어를 새로 만들었으니 주행 현황 레이어도 새로 만들어 그 위로 (선만 바꾸면 도로 아래에 깔린다)
+  clearSectorCoverageLayers();
   renderSectorCoverage();
 }
 
@@ -5173,19 +5210,8 @@ function addLinesLayer(lines, style, name){
   try {
     const vm = map.vsmMap(), id = pl._shape_data.layerId, st = pl._shape_data.stackId;
     vm.removeLayer(id);
-    vm.addLayer({
-      id: id, name: name || 'sector-lines',
-      map: { format: 'geojson', preventOverlap: true, data: {
-        type: 'FeatureCollection',
-        features: lines.map(c => ({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates: c.map(p => [p[1], p[0]]) },
-          properties: { maxLevel: '21', minLevel: '0', stackId: st },
-        })),
-      } },
-      extent: {},
-      stacks: [{ id: st, code: 'CUSTOM_STACK', name: '커스텀 스택', geometryType: 'LINE', properties: {}, viewLevels: 'all' }],
-    });
+    vm.addLayer(linesLayerSpec(id, st, lines, name));
+    linesLayerShapes.add(pl);
     return [pl];
   } catch (e){
     console.warn('선 레이어 한 번에 그리기 실패 — 개별 선으로 대신 그림:', name, e && e.message);
@@ -5193,6 +5219,43 @@ function addLinesLayer(lines, style, name){
     setSectorHint('일부 도로만 표시 중 (지도 SDK 제한)');
     return lines.slice(0, SECTOR_ROAD_FALLBACK_MAX)
       .map(c => new Tmapv3.Polyline(Object.assign({ path: c.map(p => LL(p[0], p[1])), map: map }, style)));
+  }
+}
+
+/** addLinesLayer 가 레이어 하나로 그린 선 (개별 선으로 대신 그린 것은 들어가지 않는다) */
+const linesLayerShapes = new WeakSet();
+
+function linesLayerSpec(id, st, lines, name){
+  return {
+    id: id, name: name || 'sector-lines',
+    map: { format: 'geojson', preventOverlap: true, data: {
+      type: 'FeatureCollection',
+      features: lines.map(c => ({
+        type: 'Feature',
+        geometry: { type: 'LineString', coordinates: c.map(p => [p[1], p[0]]) },
+        properties: { maxLevel: '21', minLevel: '0', stackId: st },
+      })),
+    } },
+    extent: {},
+    stacks: [{ id: st, code: 'CUSTOM_STACK', name: '커스텀 스택', geometryType: 'LINE', properties: {}, viewLevels: 'all' }],
+  };
+}
+
+/**
+ * addLinesLayer 로 그린 레이어의 선만 바꾼다 — 같은 레이어 id 로 다시 올려 겹침 순서가 그대로다.
+ * 선을 지우고 새로 만드는 것(수십 ms)보다 훨씬 가볍다. 못 바꾸면 false (부른 쪽이 새로 그린다).
+ */
+function replaceLinesLayer(pl, lines, name){
+  if (!linesLayerShapes.has(pl) || !lines || !lines.length) return false;
+  try {
+    const vm = map.vsmMap(), id = pl._shape_data.layerId, st = pl._shape_data.stackId;
+    if (!vm.hasLayer(id)) return false;
+    vm.removeLayer(id);
+    vm.addLayer(linesLayerSpec(id, st, lines, name));
+    return true;
+  } catch (e){
+    console.warn('선 레이어 바꾸기 실패 — 새로 그림:', name, e && e.message);
+    return false;
   }
 }
 
@@ -5497,6 +5560,7 @@ let coverageIndex = null;          // { key, roadsLen, ...buildCoverageIndex }
 let coverageMarks = {};            // 조각id → 비트 (오늘)
 let coverageStep = { last: null, run: 0, runStart: 0 };
 let coverageLayerLines = [];       // 지도에 올린 색 레이어
+let coverageLayerSlots = null;     // { am, pm, both } → 그 색 레이어 (선만 바꿔 다시 그릴 때 씀). 새로 그려야 하면 null
 let coverageDirty = false, lastCoverageDrawAt = 0, lastCoverageSaveAt = 0;
 const COVERAGE_DRAW_THROTTLE_MS = 1500;
 
@@ -5524,6 +5588,7 @@ function updateSectorCoverage(lat, lng, heading, acc, now){
 function clearSectorCoverageLayers(){
   coverageLayerLines.forEach(l => { try { l.setMap(null); } catch (_) {} });
   coverageLayerLines = [];
+  coverageLayerSlots = null;
 }
 
 function clearSectorCoverage(){
@@ -5535,16 +5600,30 @@ function clearSectorCoverage(){
 
 /** 주행 현황 색 레이어를 다시 그린다 (구역 도로 위, 궤적 아래) */
 function renderSectorCoverage(){
-  clearSectorCoverageLayers();
   lastCoverageDrawAt = Date.now();
   coverageDirty = false;
   const idx = currentCoverageIndex();
-  if (!idx || !map) return;
+  if (!idx || !map){ clearSectorCoverageLayers(); return; }
   const lines = coverageLines(idx, coverageMarks);
+  const kinds = ['am', 'pm', 'both'];
+  // 그려 둔 색이 그대로면(새 색이 생기거나 없어지지 않았으면) 레이어마다 선만 바꾼다 — 겹침 순서가 그대로다.
+  // 레이어를 지우고 새로 만들면 한 번에 수십~수백 ms 걸려 주행 중 지도가 끊긴다 (성능 측정 2026-10-19).
+  const slots = coverageLayerSlots;
+  if (slots && kinds.every(k => !!slots[k] === !!lines[k].length) &&
+      kinds.every(k => !slots[k] || replaceLinesLayer(slots[k], lines[k], 'coverage-' + k))){
+    if (Object.keys(coverageMarks).length) renderTrailStats();
+    return;
+  }
+  clearSectorCoverageLayers();
   // 오전·오후 위에 갈색 — 겹친 조각이 가장 잘 보이게
-  coverageLayerLines.push(...addLinesLayer(lines.am,   { strokeColor: COVERAGE_COLORS.am,   strokeWeight: 6, strokeOpacity: 0.95 }));
-  coverageLayerLines.push(...addLinesLayer(lines.pm,   { strokeColor: COVERAGE_COLORS.pm,   strokeWeight: 6, strokeOpacity: 0.95 }));
-  coverageLayerLines.push(...addLinesLayer(lines.both, { strokeColor: COVERAGE_COLORS.both, strokeWeight: 6, strokeOpacity: 0.95 }));
+  const made = {};
+  kinds.forEach(k => {
+    made[k] = addLinesLayer(lines[k], { strokeColor: COVERAGE_COLORS[k], strokeWeight: 6, strokeOpacity: 0.95 }, 'coverage-' + k);
+    coverageLayerLines.push(...made[k]);
+  });
+  // 색마다 레이어 하나로 그렸을 때만 다음부터 선만 바꾼다 (개별 선으로 대신 그렸으면 매번 새로)
+  coverageLayerSlots = kinds.every(k => !made[k].length || (made[k].length === 1 && linesLayerShapes.has(made[k][0])))
+    ? { am: made.am[0] || null, pm: made.pm[0] || null, both: made.both[0] || null } : null;
   raiseSectorTrail();  if (Object.keys(coverageMarks).length) renderTrailStats();   // 되살린 기록도 범례에 바로 보이게
 }
 
@@ -9153,6 +9232,7 @@ async function enterApp(){
   restoringCheckpoint = false;
   startGps();
   startPeriodicLogging();   // 로그인 직후부터 상시 기록 (주행 시작 여부와 무관)
+  setTimeout(loadXlsx, XLSX_PRELOAD_DELAY_MS);   // 엑셀 라이브러리는 지도가 뜬 뒤에 미리 받아 둔다
   // 휴대폰 화면이 주인 — 앱은 이 재생·음성 상태에 맞춘다 (예전 상태가 남아 어긋나지 않게)
   appPost('ready', { vehicle: vehicle, appVer: APP_VER, playing: isPlaying, voice: ttsOn });
   appPostSelection();
