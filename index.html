@@ -632,7 +632,6 @@ input,select{font-family:inherit;}
       <div id="map-tools">
         <button class="map-btn on" id="btn-follow" title="현재 위치 추적">🎯</button>
         <button class="map-btn" id="btn-headup" title="진행 방향 위로 (헤딩업)">🧭</button>
-        <button class="map-btn" id="btn-fit" title="전체 경로 보기">🗺️</button>
         <button class="map-btn" id="btn-overview" title="시나리오 전체 구간 합쳐 보기">🛣️</button>
         <button class="map-btn" id="btn-fullscreen" title="전체화면" aria-pressed="false"></button>
       </div>
@@ -9244,7 +9243,6 @@ function bindEvents(){
   /* map tools */
   $('btn-follow').onclick = recenterToMe;
   $('btn-headup').onclick = toggleHeadingUp;
-  $('btn-fit').onclick = fitRoute;
   $('btn-overview').onclick = toggleScenarioOverview;
   $('ov-close').onclick = closeScenarioOverview;
   $('btn-fullscreen').onclick = toggleFullscreen;   // 자동 진입 없음 — 누를 때만
