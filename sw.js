@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nav-app-v4-20261017';   // v4.3 — Route Viewer 연계 · 통과 판정 공통 규격(nav-app-pass-v1). 이름을 바꿔 옛 캐시를 비운다
+const CACHE_NAME = 'nav-app-v4-20261018';   // v4.3 — 입장 시 이름 입력 없앰 · 실현 가능성 판단 · 통과 판정 공통 규격. 이름을 바꿔 옛 캐시를 비운다
 const APP_SHELL = ['./', './index.html', './manifest.json'];
 
 function dataCacheKey(request) {

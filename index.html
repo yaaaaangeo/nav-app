@@ -554,17 +554,12 @@ input,select{font-family:inherit;}
   <div class="auth-box">
     <div class="auth-logo">🐑</div>
     <div class="auth-title">자율주행 데이터 취득 네비게이션</div>
-    <div class="auth-sub">차량과 이름을 선택하세요</div>
+    <div class="auth-sub">차량을 선택하세요</div>
     <span class="auth-badge">Ver.3 · TMAP</span>
 
     <div class="auth-section">
       <div class="auth-label">🚗 차량 선택</div>
       <div id="vehicle-grid"></div>
-    </div>
-
-    <div class="auth-section">
-      <div class="auth-label">👤 이름 입력</div>
-      <input type="text" id="login-name" class="auth-input" placeholder="이름을 입력하세요" autocomplete="off"/>
     </div>
 
     <div id="login-err" class="auth-err"></div>
@@ -610,7 +605,6 @@ input,select{font-family:inherit;}
   <div id="hdr">
     <div id="hdr-title">🐑</div>
     <span class="hdr-badge" id="badge-vehicle">—</span>
-    <span class="hdr-badge" id="badge-user">—</span>
     <div class="spacer"></div>
     <span class="hdr-badge" id="pkg-badge" style="display:none" title="확정 경로 — 검증 코드"></span>
     <span class="hdr-badge" id="gps-badge">GPS 대기</span>
@@ -847,8 +841,7 @@ const TMAP = {
   rgeo   : 'https://apis.openapi.sk.com/tmap/geo/reversegeocoding?version=1&format=json',
 };
 
-/* ─── 사용자 ─── */
-const ALLOWED_USERS = ['양은규', '최수헌'];
+/* ─── 차량 (입장할 때 차량만 고른다 — 이름은 받지 않는다) ─── */
 const VEHICLES = ['토레스 1호차','토레스 2호차','토레스 3호차','토레스 4호차'];
 
 /* ─── 주행 파라미터 ─── */
@@ -1128,7 +1121,7 @@ const FIXED_ROUTES = {};
 let appKey = '';
 let sdkReady = false;
 
-let user = '', vehicle = '';
+let vehicle = '';   // 입장할 때 고른 차량 — 사람 이름은 받지 않는다
 let loc = '강남', scKey = 'a';
 let legs = [], legIdx = 0;
 const doneSet = new Set();
@@ -1462,7 +1455,7 @@ function speakInfo(text, priority = false){
    ── 앱 안에서는 휴대폰 GPS·자동 구간 전환·길 안내 음성·차량 화면(Android Auto)을 Android 가 맡고,
       이 화면은 선택·설정·기록·지도 표시를 맡는다.
         웹 → 앱 : NavApp.post(type, json)
-          ready   {vehicle, user, appVer, playing, voice}   입장 완료 — 앱은 재생·음성 상태를 이 값에 맞춘다
+          ready   {vehicle, appVer, playing, voice}   입장 완료 — 앱은 재생·음성 상태를 이 값에 맞춘다
           select  {key, loc, sc, legIndex, legId, sector}   지역·시나리오·구간이 바뀜
           play    {playing}                 ▶ 시작 / 일시정지
           voice   {on}                      🔊 켜기·끄기
@@ -4620,7 +4613,7 @@ async function downloadTodayLog(){
   }
 
   const loginTime = sessionStorage.getItem('nav3-login-time') || '';
-  const infoRow = ['차량', vehicle, '이름', user, '입장시각', loginTime];
+  const infoRow = ['차량', vehicle, '입장시각', loginTime];   // 사람 이름은 남기지 않는다 (Route Viewer 는 A1 '차량'·B1 값만 읽는다)
   const headers = ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','교통밀도','차량속도(km/h)']
     .concat(GNSS_LOG_HEADERS);
 
@@ -9102,20 +9095,14 @@ function buildVehicleGrid(){
 }
 
 function validateLogin(){
-  const name = $('login-name').value.trim();
-  $('login-submit').disabled = !(vehicle && name);
+  $('login-submit').disabled = !vehicle;
   $('login-err').textContent = '';
 }
 
+/** 입장 — 차량만 고른다 (이름은 묻지 않는다) */
 function submitLogin(){
-  const name = $('login-name').value.trim();
   if (!vehicle){ $('login-err').textContent = '차량을 선택하세요'; return; }
-  if (!ALLOWED_USERS.includes(name)){
-    $('login-err').textContent = '등록되지 않은 이름입니다';
-    return;
-  }
-  user = name;
-  sessionStorage.setItem(K.session, JSON.stringify({ user: user, vehicle: vehicle }));
+  sessionStorage.setItem(K.session, JSON.stringify({ vehicle: vehicle }));
   sessionStorage.setItem('nav3-login-time', nowHM(new Date()));
   enterApp();
 }
@@ -9133,7 +9120,6 @@ async function logout(){
 async function enterApp(){
   showApp();
   $('badge-vehicle').textContent = vehicle;
-  $('badge-user').textContent = user;
   $('app-version').textContent = APP_VER;
 
   renderTts();
@@ -9169,7 +9155,7 @@ async function enterApp(){
   startGps();
   startPeriodicLogging();   // 로그인 직후부터 상시 기록 (주행 시작 여부와 무관)
   // 휴대폰 화면이 주인 — 앱은 이 재생·음성 상태에 맞춘다 (예전 상태가 남아 어긋나지 않게)
-  appPost('ready', { vehicle: vehicle, user: user, appVer: APP_VER, playing: isPlaying, voice: ttsOn });
+  appPost('ready', { vehicle: vehicle, appVer: APP_VER, playing: isPlaying, voice: ttsOn });
   appPostSelection();
 
   await routesReady;
@@ -9237,8 +9223,6 @@ function bindEvents(){
   $('appkey-input').onkeydown = e => { if (e.key === 'Enter') $('setup-submit').click(); };
 
   /* login */
-  $('login-name').oninput = validateLogin;
-  $('login-name').onkeydown = e => { if (e.key === 'Enter') submitLogin(); };
   $('login-submit').onclick = submitLogin;
 
   /* header */
@@ -9399,8 +9383,8 @@ function closeMenu(){ $('settings-menu').classList.remove('on'); }
   if (!appKey){ showSetup(); return; }
 
   const s = (() => { try { return JSON.parse(sessionStorage.getItem(K.session) || 'null'); } catch (_) { return null; } })();
-  if (s && s.user && ALLOWED_USERS.includes(s.user) && s.vehicle){
-    user = s.user; vehicle = s.vehicle;
+  if (s && s.vehicle && VEHICLES.includes(s.vehicle)){
+    vehicle = s.vehicle;
     enterApp();
   } else {
     showLogin();
