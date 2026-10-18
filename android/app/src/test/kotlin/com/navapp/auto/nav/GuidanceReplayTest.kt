@@ -296,6 +296,38 @@ class GuidanceReplayTest {
     }
 
     @Test
+    fun `뜻을 모르는 코드가 바로 앞에 있어도 뒤 실제 회전의 500·200·100·50m 음성을 놓치지 않는다`() {
+        val o = LatLng(37.5, 127.0)
+        val north = LatLng(37.52, 127.0)
+        fun at(m: Double) = LatLng(37.5 + m / 111_195.0, 127.0)
+        val steps = listOf(
+            RawStep(999, at(900.0), Geo.distanceM(o, at(900.0)), "", "", "무엇 후 이동"),
+            RawStep(12, at(1000.0), Geo.distanceM(o, at(1000.0)), "테헤란로", "좌회전", "좌회전 후 테헤란로를 따라 900m 이동"),
+        )
+        val leg = Leg("X", "가", "나", o, north, null, 0)
+        val sc = Scenario("X-a", "시험", "시험", null, false,
+            listOf(LegRoute(leg, LegStatus.FIXED, FixedRoute(listOf(o, north), null, null, steps), null)))
+        val r = Rig(sc, 0)
+        r.guidance.start()
+        r.drive(0.0, 990.0)
+        val turn = r.texts().filter { it.endsWith("테헤란로 방면 좌회전") }
+        assertEquals(listOf("500미터 앞", "200미터 앞", "100미터 앞", "50미터 앞"),
+            turn.map { it.substringBefore(" 테헤란로") })
+        // 화면 카드는 바로 앞 지점(알 수 없는 코드)을 보여 준다 — 표시는 바뀌지 않는다
+        assertTrue(r.views.any { it.first == 0 })
+    }
+
+    @Test
+    fun `웹앱과 같은 코드표 — 정보 표식(교량·횡단보도·주의 구간)은 안내 지점이 아니다`() {
+        listOf(0, 203, 122, 150, 151, 191, 211, 217, 233).forEach {
+            assertFalse("$it 은 안내가 아니다", TurnMapper.isGuidance(it))
+        }
+        assertEquals(ManeuverType.KEEP_RIGHT, TurnMapper.spec(43, "", null)!!.type)
+        assertEquals("고가도로 진입", TurnMapper.spec(120, "", 0.0)!!.text)
+        assertEquals("고가도로 옆길", TurnMapper.spec(124, "", 20.0)!!.text)
+    }
+
+    @Test
     fun `중간 구간의 끝은 '구간 끝', 마지막 구간의 끝만 '목적지'라고 한다`() {
         // GN-L-BASE-03 (강남-a 3번, 마지막 회전 2869m · 도착 3456m — 끝 안내 단계를 모두 지난다)
         val r = rigFor("GN-L-BASE-03")

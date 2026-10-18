@@ -87,6 +87,13 @@ class RouteRepository(private val context: Context) {
         return had
     }
 
+    /* ── 확정 경로 패키지 (RoutePackage) — 웹앱이 넘긴 것을 검증한 뒤 그대로 보관한다 ── */
+    private val packageFile: File get() = File(context.filesDir, "route_package.json")
+
+    fun loadPackageText(): String? = packageFile.takeIf { it.isFile }?.readText()
+    fun savePackage(text: String) { packageFile.writeText(text) }
+    fun clearPackage(): Boolean = packageFile.delete()
+
     fun clearImported() {
         importedFile.delete()
         prefs.edit().remove(KEY_IMPORTED_NAME).apply()

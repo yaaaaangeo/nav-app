@@ -54,7 +54,7 @@ function makeView(opts = {}){
   const src = `
     ${['LOOKAHEAD_RATIO', 'LOOKAHEAD_MAX_PX', 'VIEWPORT_SETTLE_MS', 'CAMERA_EASE_MS', 'COMPASS_SVG']
       .map(extractConst).join('\n')}
-    let headingUp = true, followMode = true, followPauseUntil = 0, editMode = false;
+    let headingUp = true, followMode = true, followPauseUntil = 0, editMode = false, mapTouchActive = false;
     let displayHeading = 0, lastPos = [37.5, 127.03], carHeading = 0, carIcoDeg = 0, compassDeg = 0;
     let map = __map;
     const K = { headingUp: 'k' };

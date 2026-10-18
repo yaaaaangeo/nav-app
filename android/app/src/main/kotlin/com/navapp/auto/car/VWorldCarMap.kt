@@ -64,8 +64,12 @@ import kotlin.math.ln
  * MapLibre 렌더링 방식 비교에서도 가장 빨랐다).
  *
  * 배경: 브이월드 WMTS 타일 — 낮은 Base, 밤(차량이 어두운 테마를 요청)은 midnight.
- * 그 위에: 같은 시나리오의 다른 구간(옅은 파랑), 지나온 길(회색), 남은 길(파랑), 출발·도착 점, 현재 위치 화살표.
+ * 그 위에: 같은 시나리오의 다른 구간(옅은 파랑 — 안내 중에는 숨김), 다음 구간 미리보기(보라 — 지금 구간 남은 거리 200m 이하부터),
+ * 지나온 길(회색), 남은 길(파랑), 출발·도착 점, 현재 위치 화살표.
  * 경로 좌표는 routes.json 고정경로 그대로다.
+ *
+ * 조작: 차량 화면은 SurfaceCallback 의 끌기(onScroll)·확대/축소(onScale)만 받는다 — 회전 제스처는 라이브러리에 없다.
+ * 손으로 조작한 직후 GESTURE_HOLD_MS 동안은 따라가기 카메라가 지도를 옮기지 않고, 손으로 맞춘 배율을 유지한다.
  */
 class VWorldCarMap(
     private val carContext: CarContext,
@@ -94,6 +98,10 @@ class VWorldCarMap(
     private var lastSelectionKey: String? = null
     private var lastDark: Boolean? = null
     private var lastCameraAt = 0L
+    /** 손으로 확대·축소했다 — 따라가는 동안에도 그 배율을 유지한다 (⌖ 버튼·안내 시작 때 다시 맞춘다) */
+    private var userZoomed = false
+    /** 이 시각까지는 손 조작 중으로 보고 따라가기 카메라를 움직이지 않는다 */
+    private var gestureHoldUntil = 0L
 
     private val stateListener: () -> Unit = { onStateChanged() }
 
@@ -185,11 +193,14 @@ class VWorldCarMap(
 
     override fun onScroll(distanceX: Float, distanceY: Float) {
         following = false
+        holdForGesture()
         map?.scrollBy(-distanceX, -distanceY, 0)
     }
 
     override fun onScale(focusX: Float, focusY: Float, scaleFactor: Float) {
         val m = map ?: return
+        holdForGesture()
+        userZoomed = true
         val delta = ln(scaleFactor.toDouble()) / ln(2.0)
         if (focusX >= 0 && focusY >= 0) m.moveCamera(CameraUpdateFactory.zoomBy(delta, android.graphics.Point(focusX.toInt(), focusY.toInt())))
         else m.moveCamera(CameraUpdateFactory.zoomBy(delta))
@@ -198,8 +209,16 @@ class VWorldCarMap(
     override fun zoomIn() { map?.animateCamera(CameraUpdateFactory.zoomIn(), 250) }
     override fun zoomOut() { map?.animateCamera(CameraUpdateFactory.zoomOut(), 250) }
 
+    /** 손 조작 중 — 진행 중인 카메라 이동(따라가기 easeCamera)을 멈추고 잠시 따라가기를 쉰다 */
+    private fun holdForGesture() {
+        gestureHoldUntil = SystemClock.elapsedRealtime() + GESTURE_HOLD_MS
+        runCatching { map?.cancelTransitions() }
+    }
+
     override fun followLocation() {
         following = true
+        userZoomed = false
+        gestureHoldUntil = 0
         val m = map ?: return
         if (m.cameraPosition.zoom < FOLLOW_ZOOM) m.moveCamera(CameraUpdateFactory.zoomTo(FOLLOW_ZOOM))
         lastCameraAt = 0
@@ -223,11 +242,16 @@ class VWorldCarMap(
         val key = selectionKey()
         val guiding = AppState.guidance.active
         if (key != lastSelectionKey || guiding != lastGuidance) {
+            // 주행 중 자동 구간 전환이면 보던 방식·배율을 그대로 둔다 — 전환 순간 화면이 경로 전체로 튀지 않게
+            val autoAdvance = key != lastSelectionKey && guiding == lastGuidance && AppState.lastChangeAutomatic
             lastSelectionKey = key
             lastGuidance = guiding
-            following = guiding || AppState.viewScenario == null
-            if (!following) fitPending = true
-            lastCameraAt = 0
+            if (!autoAdvance) {
+                following = guiding || AppState.viewScenario == null
+                if (!following) fitPending = true
+                userZoomed = false
+                lastCameraAt = 0
+            }
         }
         render()
     }
@@ -266,10 +290,15 @@ class VWorldCarMap(
             if (sector.size >= 3) FeatureCollection.fromFeature(Feature.fromGeometry(org.maplibre.geojson.Polygon.fromLngLats(
                 listOf((sector + sector.first()).map { Point.fromLngLat(it.lng, it.lat) }))))
             else FeatureCollection.fromFeatures(emptyList()))
-        // 고른 시나리오의 구간 전체 (지금 구간은 아래에서 따로 진하게)
-        if (scen != null) for (lr in scen.legs) {
+        // 다음 구간 미리보기 — 지금 구간 경로를 따라 남은 거리 200m 이하부터 완료될 때까지 (DriveController.previewLeg)
+        val next = if (sel != null && sel.scenario.key == scen?.key) AppState.drive.previewLeg else null
+        // 고른 시나리오의 구간 전체 (지금 구간은 아래에서 따로 진하게).
+        // 안내 중에는 지금 구간과 미리보기만 보여 준다 — 다음 구간은 200m 전부터 나타난다.
+        val guiding = AppState.guidance.active && sel != null
+        if (scen != null && !guiding) for (lr in scen.legs) {
             val r = lr.route ?: continue
             if (sel != null && lr === sel.leg) continue
+            if (lr === next) continue
             other += Feature.fromGeometry(LineString.fromLngLats(r.coords.map { Point.fromLngLat(it.lng, it.lat) }))
         }
         var passed: List<Point> = emptyList()
@@ -290,6 +319,7 @@ class VWorldCarMap(
             pins += Feature.fromGeometry(Point.fromLngLat(coords.last().lng, coords.last().lat)).also { it.addStringProperty("kind", "end") }
         }
         s.getSourceAs<GeoJsonSource>(S_OTHER)?.setGeoJson(FeatureCollection.fromFeatures(other))
+        s.getSourceAs<GeoJsonSource>(S_NEXT)?.setGeoJson(lineOrEmpty(next?.route?.coords.orEmpty().map { Point.fromLngLat(it.lng, it.lat) }))
         s.getSourceAs<GeoJsonSource>(S_PASSED)?.setGeoJson(lineOrEmpty(passed))
         s.getSourceAs<GeoJsonSource>(S_REMAINING)?.setGeoJson(lineOrEmpty(remaining))
         s.getSourceAs<GeoJsonSource>(S_PINS)?.setGeoJson(FeatureCollection.fromFeatures(pins))
@@ -318,13 +348,15 @@ class VWorldCarMap(
         when {
             following && loc != null -> {
                 val now = SystemClock.elapsedRealtime()
+                if (now < gestureHoldUntil) return          // 손으로 조작하는 중 — 카메라를 빼앗지 않는다
                 if (now - lastCameraAt < 800) return
                 lastCameraAt = now
                 // 차가 화면 아래쪽(보이는 영역의 62% 높이)에 오도록 위쪽 여백을 준다
                 val topPad = (area.top + area.height() * 0.24).coerceAtLeast(0.0)
                 val pos = CameraPosition.Builder()
                     .target(LatLng(loc.latitude, loc.longitude))
-                    .zoom(maxOf(m.cameraPosition.zoom, FOLLOW_ZOOM - 1))
+                    // 손으로 맞춘 배율은 그대로 (예전엔 매 측위마다 16 아래로 못 내려가게 당겨 손 축소와 싸웠다)
+                    .zoom(if (userZoomed) m.cameraPosition.zoom else maxOf(m.cameraPosition.zoom, FOLLOW_ZOOM - 1))
                     .bearing(0.0)
                     .padding(area.left.toDouble(), topPad, (surfaceW - area.right).toDouble(), 0.0)
                     .build()
@@ -367,13 +399,18 @@ class VWorldCarMap(
 
     private fun addOverlayLayers(s: Style) {
         val dp = dpi / 160f
-        listOf(S_SECTOR, S_OTHER, S_PASSED, S_REMAINING, S_PINS, S_ME).forEach { s.addSource(GeoJsonSource(it)) }
+        listOf(S_SECTOR, S_OTHER, S_NEXT, S_PASSED, S_REMAINING, S_PINS, S_ME).forEach { s.addSource(GeoJsonSource(it)) }
         s.addLayer(org.maplibre.android.style.layers.FillLayer("sector-fill", S_SECTOR).withProperties(
             org.maplibre.android.style.layers.PropertyFactory.fillColor(Color.argb(40, 245, 158, 11))))
         s.addLayer(LineLayer("sector-line", S_SECTOR).withProperties(
             lineColor(Color.rgb(245, 158, 11)), lineWidth(3f), lineJoin(Property.LINE_JOIN_ROUND)))
         s.addLayer(LineLayer("other", S_OTHER).withProperties(
             lineColor(Color.argb(170, 59, 130, 246)), lineWidth(5f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
+        // 다음 구간 — 지금 구간(파랑)과 구분되는 보라, 지금 구간 아래에 깐다 (웹앱 NEXT_ROUTE_COLOR 와 같은 색)
+        s.addLayer(LineLayer("next-casing", S_NEXT).withProperties(
+            lineColor(Color.WHITE), lineWidth(9f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
+        s.addLayer(LineLayer("next", S_NEXT).withProperties(
+            lineColor(Color.rgb(167, 139, 250)), lineWidth(6f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
         s.addLayer(LineLayer("route-casing", S_REMAINING).withProperties(
             lineColor(Color.WHITE), lineWidth(11f), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
         s.addLayer(LineLayer("passed-casing", S_PASSED).withProperties(
@@ -425,10 +462,12 @@ class VWorldCarMap(
         private const val TAG = "VWorldCarMap"
         private const val STALE_SEC = 10.0
         private const val FOLLOW_ZOOM = 17.0
+        private const val GESTURE_HOLD_MS = 3000L
         private const val L_DAY = "vworld-base"
         private const val L_NIGHT = "vworld-midnight"
         private const val S_SECTOR = "src-sector"
         private const val S_OTHER = "src-other"
+        private const val S_NEXT = "src-next"
         private const val S_PASSED = "src-passed"
         private const val S_REMAINING = "src-remaining"
         private const val S_PINS = "src-pins"

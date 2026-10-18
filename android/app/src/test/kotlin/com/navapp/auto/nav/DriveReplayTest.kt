@@ -8,6 +8,8 @@ import com.navapp.auto.data.Scenario
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -466,6 +468,93 @@ class DriveReplayTest {
         assertNotNull(req)
         assertEquals(1, req!!.legIndex)
         assertNotNull(req!!.start.angleDeg)
+    }
+
+    /* ── 다음 구간 미리보기 (남은 거리 200m) ── */
+
+    /** 지금 구간을 경로 m 지점까지 한 번에 옮기는 측위 하나 (흔들림 없음) */
+    private fun at(dc: DriveController, c: Clock, m: Double, offsetM: Double = 0.0) {
+        val g = dc.tracker!!.route
+        c.now += 1000
+        dc.onFix(fix(c, along(g, m, offsetM), 12.0, courseAt(g, m)), c.now)
+    }
+
+    @Test
+    fun `남은 거리 201m 에서는 다음 구간을 그리지 않고, 200m 이하에서 함께 그린다 — 활성 구간은 그대로`() {
+        val dc = DriveController()
+        val c = Clock()
+        dc.start(gangnamA, 0)
+        val total = dc.tracker!!.route.totalM
+        drive(dc, c, 0.0, total - 215, jitterM = 0.0)
+        at(dc, c, total - 202)
+        assertTrue(dc.tracker!!.remainingM > 200)
+        assertNull("201m 이상 남았으면 미리보기 없음", dc.previewLeg)
+        at(dc, c, total - 199)
+        assertTrue(dc.tracker!!.remainingM <= 200)
+        assertSame(gangnamA.legs[1], dc.previewLeg)
+        assertEquals("미리보기는 활성 구간을 바꾸지 않는다", 0, dc.legIndex)
+        assertEquals(DriveController.Phase.DRIVING, dc.phase)
+    }
+
+    @Test
+    fun `200m 부근 GPS 흔들림 — 한 번 띄운 미리보기는 구간이 끝날 때까지 그대로`() {
+        val dc = DriveController()
+        val c = Clock()
+        dc.start(gangnamA, 0)
+        val total = dc.tracker!!.route.totalM
+        drive(dc, c, 0.0, total - 215, jitterM = 0.0)
+        at(dc, c, total - 199)
+        assertSame(gangnamA.legs[1], dc.previewLeg)
+        // 측위가 200m 밖으로 흔들려도(뒤로 최대 15m) 지웠다 그렸다 하지 않는다
+        listOf(206.0, 197.0, 212.0, 203.0, 190.0).forEach { r ->
+            at(dc, c, total - r)
+            assertSame("남은 ${r}m", gangnamA.legs[1], dc.previewLeg)
+        }
+    }
+
+    @Test
+    fun `구간 완료 — 미리보던 구간이 활성이 되고, 그 다음 구간은 다시 200m 전부터`() {
+        val dc = DriveController()
+        val c = Clock()
+        dc.start(gangnamA, 0)
+        driveToEnd(dc, c)
+        assertEquals(1, dc.legIndex)
+        assertNull("B 활성 직후에는 C 가 없다", dc.previewLeg)
+        val total = dc.tracker!!.route.totalM
+        drive(dc, c, 0.0, total - 300)
+        assertNull(dc.previewLeg)
+        drive(dc, c, total - 300 + 12, total - 150)
+        assertSame(gangnamA.legs[2], dc.previewLeg)
+    }
+
+    @Test
+    fun `마지막 구간·다음 구간 고정경로 없음 — 미리보기를 그리지 않는다 (직선으로 꾸미지 않음)`() {
+        val last = gangnamA.legs.size - 1
+        val dc = DriveController()
+        val c = Clock()
+        dc.start(gangnamA, last)
+        driveToEnd(dc, c)
+        assertNull(dc.previewLeg)
+
+        val o = LatLng(37.5, 127.0)
+        val sc = syntheticScenario("NP", listOf(listOf(o, LatLng(37.505, 127.0)), null))
+        val dc2 = DriveController()
+        dc2.start(sc, 0)
+        driveToEnd(dc2, c)
+        assertNull(dc2.previewLeg)
+        assertEquals("다음 구간 준비 실패 — 현재 구간 유지", 0, dc2.legIndex)
+    }
+
+    @Test
+    fun `경로를 벗어나 도착점 근처에 있어도(직선거리 200m 안) 미리보기를 띄우지 않는다`() {
+        val dc = DriveController()
+        val c = Clock()
+        dc.start(gangnamA, 0)
+        val total = dc.tracker!!.route.totalM
+        drive(dc, c, 0.0, total - 450, jitterM = 0.0)
+        drive(dc, c, total - 440, total - 60, jitterM = 0.0, offsetM = 90.0)   // 90m 옆 길로
+        assertTrue(dc.tracker!!.offRoute)
+        assertNull(dc.previewLeg)
     }
 
     /* ── 판정 근거 ── */

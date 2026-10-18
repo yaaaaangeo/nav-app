@@ -64,6 +64,7 @@ function makeApp(){
     const map = null, FIXED_ROUTES = {}, WAYPOINTS = {};
     const doneSet = new Set();
     function applyFixedRoute(){ return false; }
+    function routeFor(id){ return FIXED_ROUTES[id]; }   // 확정 경로 없음
     function showSpin(){}
     function clearRoute(){ routeCoords = []; activeRouteLegId = null; routeIsFallback = false; routeEndJoined = false; }
     function sanitizeWaypoints(s, e, l){ return l.slice(); }

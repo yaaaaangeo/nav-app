@@ -44,13 +44,24 @@ object FileSaver {
         null
     }
 
-    fun share(a: Activity, uri: Uri, mime: String) {
+    /**
+     * 공유 창 (카카오톡·Quick Share·메일 등).
+     *  · 받는 앱이 파일을 읽을 수 있게 ClipData 에도 주소를 담고 읽기 권한을 준다 —
+     *    EXTRA_STREAM 만 주면 공유 창(chooser)을 거치며 권한이 빠지는 기기가 있다.
+     *  · 본문(EXTRA_TEXT)은 넣지 않는다 — 메신저가 파일 대신 글만 보내는 경우가 있다.
+     */
+    fun share(a: Activity, uri: Uri, mime: String, name: String? = null) {
         if (uri.scheme != "content") return   // 파일 Uri 는 다른 앱에 넘길 수 없다 (Android 9 이하는 저장만)
         val send = Intent(Intent.ACTION_SEND).apply {
             type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
+            name?.let { putExtra(Intent.EXTRA_SUBJECT, it); putExtra(Intent.EXTRA_TITLE, it) }
+            clipData = android.content.ClipData.newRawUri(name ?: "file", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        runCatching { a.startActivity(Intent.createChooser(send, "보내기")) }
+        val title = if (name != null && name.startsWith("route_")) "확정 경로 보내기 (카카오톡·Quick Share)" else "보내기"
+        runCatching {
+            a.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
     }
 }

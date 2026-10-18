@@ -1,10 +1,11 @@
 /*
- * 다음 구간 미리보기 — 구간 끝 100 m 안에서 다음 구간 경로를 미리 그린다
+ * 다음 구간 미리보기 — 구간 끝까지 경로를 따라 200 m 안에서 다음 구간 경로 전체를 함께 그린다
  * 실행: node --test tests/*.test.js
  *
- * 노리는 것 두 가지
- *   ① 기사가 다음에 갈 길을 100 m 전에 본다
+ * 노리는 것
+ *   ① 기사가 다음에 갈 길을 200 m 전에 본다 (A 남은 길 + B 전체가 함께 보인다)
  *   ② 구간이 넘어갈 때 clearRoute() 로 경로가 비는 공백을 이 선이 메운다
+ *   ③ 미리보기 시작(200 m)과 구간 완료(100 m · Android 50 m)는 따로다
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -35,10 +36,12 @@ function extractConst(name){
 }
 
 const FUNCS = ['haversine', 'cloneLatLngList', 'cloneRouteSteps', 'normalizeFixedRoute',
-  'isActionable', 'firstActionableStep', 'turnPhrase',
+  'resolveTurn', 'descAction', 'cumulativeMeters', 'alignRouteSteps', 'routeCandidates', 'projectOnSegment',
+  'isActionable', 'firstActionableStep', 'turnPhrase', 'spokenMeters', 'routeFor', 'lockedRouteFor',
   'showNextTurnBanner', 'hideNextTurnBanner', 'announceNextLeg',
   'clearNextRoutePreview', 'drawNextRoutePreview', 'maybePreviewNextRoute'];
-const CONSTS = ['NEXT_ROUTE_PREVIEW_M', 'NEXT_ROUTE_COLOR'];
+const CONSTS = ['NEXT_ROUTE_PREVIEW_M', 'NEXT_ROUTE_COLOR', 'TURN_TYPE', 'NOT_A_TURN', 'DESC_HINTS',
+  'STEP_ALIGN_WINDOW_M', 'STEP_ALIGN_MAX_LATERAL_M'];
 
 /** 가짜 지도 위에서 미리보기 함수만 돌리는 샌드박스 */
 function makeApp(opts){
@@ -52,9 +55,11 @@ function makeApp(opts){
     let nextLine = null, nextPreviewFor = null;
     const map = __map;
     const FIXED_ROUTES = __fixed;
+    let ACTIVE_PKG = __pkg;
     function currentSector(){ return __sector; }
-    const spoken = [];
+    const spoken = [], toasts = [];
     function speak(t){ spoken.push(t); }
+    function toast(t){ toasts.push(t); }
     let nextPreviewStep = null;
     // 가짜 DOM — 턴 카드 요소만 흉내 낸다
     const els = {};
@@ -84,7 +89,7 @@ function makeApp(opts){
     ${FUNCS.map(extractFunction).join('\n')}
     this.api = {
       maybePreviewNextRoute, clearNextRoutePreview, drawNextRoutePreview,
-      firstActionableStep, turnPhrase, spoken,
+      firstActionableStep, turnPhrase, spoken, toasts,
       showNextTurnBanner, hideNextTurnBanner,
       get bannerOn(){ return $('turn-next').classList.contains('on'); },
       get bannerText(){ return $('turn-next-text').textContent; },
@@ -104,13 +109,13 @@ function makeApp(opts){
     __editMode: !!opts.editMode,
     __map: opts.noMap ? null : { _map: true },
     __fixed: opts.fixed || {},
+    __pkg: opts.pkg || null,
     __sector: opts.sector || null,
     __drawn: drawn, __removed: removed, __fetched: fetched,
     __fetchFails: !!opts.fetchFails,
     __liveCoords: opts.liveCoords || [[37.5, 127.0], [37.51, 127.01], [37.52, 127.02]],
-    Math, Number, Array, isFinite, String, Object, Promise,
+    Math, Number, Array, isFinite, String, Object, Promise, Set, console: { warn(){} },
   };
-  ctx.TURN_TYPE = {};
   vm.createContext(ctx);
   vm.runInContext(src, ctx);
   return Object.assign(ctx.api, { drawn, removed, fetched });
@@ -118,20 +123,41 @@ function makeApp(opts){
 
 const fixedRoute = coords => ({ coords, steps: [], totalM: 0, totalSec: 0 });
 
-test('미리보기 거리는 100 m — 자동 전환 기준과 같다', () => {
-  assert.strictEqual(makeApp().NEXT_ROUTE_PREVIEW_M, 100);
+test('미리보기 거리는 200 m — 구간 완료 기준(100 m)은 그대로 따로 둔다', () => {
+  assert.strictEqual(makeApp().NEXT_ROUTE_PREVIEW_M, 200);
   const m = HTML.match(/const AUTO_LEG_SWITCH_DISTANCE_M\s*=\s*(\d+)/);
-  assert.strictEqual(Number(m[1]), 100);
+  assert.strictEqual(Number(m[1]), 100, '구간 완료 기준을 200m 로 바꾸면 안 됩니다');
 });
 
-test('101 m 에서는 안 그리고, 100 m 에서 그린다', async () => {
+test('201 m 에서는 안 그리고, 200 m 에서 그린다', async () => {
   const app = makeApp({ fixed: { B: fixedRoute([[37.5, 127.0], [37.51, 127.01]]) } });
-  await app.maybePreviewNextRoute(101);
+  await app.maybePreviewNextRoute(201);
   assert.strictEqual(app.hasLine, false);
   assert.strictEqual(app.drawn.length, 0);
-  await app.maybePreviewNextRoute(100);
+  await app.maybePreviewNextRoute(200);
   assert.strictEqual(app.hasLine, true);
   assert.strictEqual(app.drawn.length, 1);
+});
+
+test('경로를 따라 잰 남은 거리를 모르면(null — 경로 로딩 전·이탈) 띄우지 않는다', async () => {
+  const app = makeApp({ fixed: { B: fixedRoute([[37.5, 127.0], [37.51, 127.01]]) } });
+  for (const v of [null, undefined, NaN, '150']) await app.maybePreviewNextRoute(v);
+  assert.strictEqual(app.hasLine, false, 'null <= 200 은 JS 에서 참이다 — 막아야 한다');
+  assert.strictEqual(app.previewFor, null);
+});
+
+test('200 m 부근에서 GPS 가 흔들려도(199↔203) 한 번 그린 선을 지웠다 그렸다 하지 않는다', async () => {
+  const app = makeApp({ fixed: { B: fixedRoute([[37.5, 127.0], [37.51, 127.01]]) } });
+  for (const m of [205, 199, 203, 198, 204, 201, 190]) await app.maybePreviewNextRoute(m);
+  assert.strictEqual(app.drawn.length, 1, '한 번만 그린다');
+  assert.strictEqual(app.removed.length, 0, '현재 구간이 끝나기 전에 지우지 않는다');
+  assert.strictEqual(app.hasLine, true);
+});
+
+test('미리보기를 띄워도 현재 구간은 그대로다 — 구간 전환은 완료 판정이 한다', async () => {
+  const app = makeApp({ fixed: { B: fixedRoute([[37.5, 127.0], [37.51, 127.01]]) } });
+  await app.maybePreviewNextRoute(150);
+  assert.strictEqual(app.legIdx, 0, '미리보기가 활성 구간을 바꾸면 안 됩니다');
 });
 
 test('고정경로가 있으면 네트워크 없이 바로 그린다', async () => {
@@ -141,6 +167,16 @@ test('고정경로가 있으면 네트워크 없이 바로 그린다', async () 
   assert.strictEqual(app.drawn.length, 1);
   assert.strictEqual(app.drawn[0].strokeColor, app.NEXT_ROUTE_COLOR);
   assert.strictEqual(app.drawn[0].path.length, 2);
+});
+
+test('확정 경로(패키지)에 든 다음 구간은 고정경로가 없어도 TMAP 을 부르지 않고 패키지 좌표로 그린다', async () => {
+  const pkgRoute = { coords: [[37.38, 127.11], [37.381, 127.112], [37.383, 127.113]], steps: [], totalM: 400, totalSec: 60 };
+  const app = makeApp({ pkg: { routes: { B: pkgRoute } } });   // 판교처럼 FIXED_ROUTES 에 없는 구간
+  await app.maybePreviewNextRoute(150);
+  assert.deepStrictEqual(Array.from(app.fetched), [], 'TMAP 재호출 없음');
+  assert.strictEqual(app.drawn.length, 1);
+  assert.strictEqual(app.drawn[0].path.length, 3);
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(app.drawn[0].path[1])), { _lat: 37.381, _lng: 127.112 });
 });
 
 test('고정경로가 없으면 받아서 그린다', async () => {
@@ -175,10 +211,20 @@ test('편집 중 · 구역 주행 · 지도 없을 때는 아무것도 안 한�
   }
 });
 
-test('미리보기 요청이 실패해도 주행에 영향이 없다', async () => {
+test('다음 구간 데이터를 못 받으면 — 현재 경로는 그대로, 직선을 꾸며 그리지 않고 알린다', async () => {
   const app = makeApp({ fetchFails: true });
   await app.maybePreviewNextRoute(40);      // throw 가 밖으로 새면 이 줄에서 실패한다
+  assert.strictEqual(app.hasLine, false, '가짜 연결선을 그리면 안 됩니다');
+  assert.strictEqual(app.removed.length, 0, '현재 경로를 건드리지 않는다');
+  assert.strictEqual(app.toasts.length, 1);
+  assert.match(app.toasts[0], /다음 구간 경로를 미리 불러오지 못했습니다/);
+});
+
+test('받은 다음 구간 좌표가 비어 있어도 직선을 그리지 않는다', async () => {
+  const app = makeApp({ liveCoords: [[37.5, 127.0]] });
+  await app.maybePreviewNextRoute(100);
   assert.strictEqual(app.hasLine, false);
+  assert.strictEqual(app.toasts.length, 1);
 });
 
 test('받아오는 동안 구간이 넘어가면 낡은 선을 그리지 않는다', async () => {
@@ -205,27 +251,57 @@ test('지우면 선이 지도에서 내려간다', async () => {
   assert.strictEqual(app.removed.length, 1);
 });
 
-/* ── 100m 전 첫 회전 예고 (기사가 직진해 버리는 것을 막는 핵심) ── */
+/* ── 200m 전 첫 회전 예고 (기사가 직진해 버리는 것을 막는 핵심) ── */
 
-/** 첫 회전이 turnM 앞에 있는 고정경로 */
-const routeWithTurn = (turnM, label, road, turnType) => ({
-  coords: [[37.5, 127.0], [37.51, 127.01]],
-  steps: [{ lat: 37.5, lng: 127.0, turnType: turnType == null ? 12 : turnType,
-            icon: '>', label: label, road: road || '', desc: '', atMeters: turnM }],
-  totalM: 0, totalSec: 0,
+/** 북쪽으로 곧게 뻗은 1.1km 경로 위 turnM 지점 */
+const ROUTE_N = [[37.5, 127.0], [37.51, 127.0]];
+const pointAlongN = m => [37.5 + m / 111195, 127.0];
+const TYPE_OF = { '좌회전': 12, '우회전': 13, '유턴': 14, '목적지 도착': 201 };
+
+/** 첫 회전이 turnM 앞에 있는 고정경로 (안내 지점 좌표도 경로 위 그 자리에 둔다) */
+const routeWithTurn = (turnM, label, road, turnType) => {
+  const p = pointAlongN(turnM);
+  return {
+    coords: ROUTE_N,
+    steps: [{ lat: p[0], lng: p[1], turnType: turnType == null ? TYPE_OF[label] : turnType,
+              icon: '>', label: label, road: road || '', desc: '', atMeters: turnM }],
+    totalM: 0, totalSec: 0,
+  };
+};
+
+test('200m 전에 다음 구간 첫 회전을 방향까지 말한다', async () => {
+  const app = makeApp({ fixed: { B: routeWithTurn(12, '우회전', '압구정로') } });
+  await app.maybePreviewNextRoute(200);
+  assert.deepStrictEqual(Array.from(app.spoken),
+    ['200미터 앞 구간 종료 — 이어서 압구정로 방면 우회전입니다']);
 });
 
-test('100m 전에 다음 구간 첫 회전을 방향까지 말한다', async () => {
+test('기준을 막 지난 측위면 실제 남은 거리로 말한다 (150미터 앞)', async () => {
   const app = makeApp({ fixed: { B: routeWithTurn(12, '우회전', '압구정로') } });
-  await app.maybePreviewNextRoute(100);
+  await app.maybePreviewNextRoute(152);
   assert.deepStrictEqual(Array.from(app.spoken),
-    ['100미터 앞 구간 종료 — 이어서 압구정로 방면 우회전입니다']);
+    ['150미터 앞 구간 종료 — 이어서 압구정로 방면 우회전입니다']);
 });
 
 test('도로명이 없으면 회전만 말한다', async () => {
   const app = makeApp({ fixed: { B: routeWithTurn(30, '유턴', '') } });
-  await app.maybePreviewNextRoute(90);
-  assert.deepStrictEqual(Array.from(app.spoken), ['100미터 앞 구간 종료 — 이어서 유턴입니다']);
+  await app.maybePreviewNextRoute(190);
+  assert.deepStrictEqual(Array.from(app.spoken), ['200미터 앞 구간 종료 — 이어서 유턴입니다']);
+});
+
+test('다음 구간 첫 지점이 "도착지 건너편"(turnType 0) 표식이면 건너뛰고 실제 첫 회전을 예고한다', async () => {
+  const p0 = pointAlongN(5), p1 = pointAlongN(60);
+  const app = makeApp({ fixed: { B: {
+    coords: ROUTE_N,
+    steps: [
+      { lat: p0[0], lng: p0[1], turnType: 0, label: '계속 진행', road: '압구정로', desc: '도착지 건너편 후 압구정로를 따라 50m 이동', atMeters: 5 },
+      { lat: p1[0], lng: p1[1], turnType: 12, label: '좌회전', road: '논현로', desc: '좌회전 후 논현로를 따라 900m 이동', atMeters: 60 },
+    ],
+    totalM: 0, totalSec: 0,
+  } } });
+  await app.maybePreviewNextRoute(200);
+  assert.deepStrictEqual(Array.from(app.spoken), ['200미터 앞 구간 종료 — 이어서 논현로 방면 좌회전입니다']);
+  assert.strictEqual(app.previewStep.step.turnType, 12);
 });
 
 test('고정경로가 없으면 방향 없이 예고만 한다 (판교·시흥)', async () => {
@@ -252,7 +328,7 @@ test('예고한 첫 회전을 턴 카드용으로 담아 둔다 (전환 직후 �
   assert.ok(app.previewStep, '담아 둔 첫 회전이 없습니다');
   assert.strictEqual(app.previewStep.legId, 'B');
   assert.strictEqual(app.previewStep.step.label, '우회전');
-  assert.strictEqual(app.previewStep.step.atMeters, 12);
+  assert.ok(Math.abs(app.previewStep.step.atMeters - 12) < 0.5, '첫 회전 거리 ' + app.previewStep.step.atMeters);
 });
 
 test('음성만이 아니라 글씨로도 보인다 — 턴 카드에 "다음 구간 ▸ …"', async () => {
@@ -321,26 +397,48 @@ test('예고 줄 배선 — 마크업·CSS·숨김 지점', () => {
   assert.ok(extractFunction('applySector').includes('hideNextTurnBanner()'));
 });
 
-test('강남 42구간 — 첫 회전이 100m 안인 구간도 100m 전에 방향을 듣는다', () => {
-  // 예고가 고정경로의 steps 에서 나오므로, 첫 회전이 12m 앞이어도 100m 전에 말할 수 있다
-  const app = makeApp();
+test('강남 42구간 — 첫 회전이 200m 안인 구간도 200m 전에 실제 회전 방향을 듣는다', () => {
+  // 예고가 고정경로의 steps 에서 나오므로, 첫 회전이 12m 앞이어도 200m 전에 말할 수 있다.
+  // "도착지 건너편"(turnType 0·203) 같은 비안내 표식이 첫 회전 자리를 차지하면 안 된다.
+  const app = makeApp({ fixed: ROUTES.fixedRoutes });
   let near = 0, announced = 0;
+  const bogus = [];
   for (const key of ['강남-a', '강남-b', '강남-c', '강남-d']){
     (ROUTES.customLegs[key] || []).forEach(leg => {
-      const f = ROUTES.fixedRoutes[leg.id];
-      if (!f) return;
-      const first = (f.steps || []).find(st => st.turnType !== 200 && st.turnType !== 201);
-      if (!first || first.atMeters >= 100) return;
+      const first = app.firstActionableStep(leg);
+      if (!first) return;
+      if ([0, 203, 200, 11].includes(first.turnType)) bogus.push(leg.id + ' ' + first.turnType);
+      if (first.atMeters >= 200 || first.turnType === 201) return;
       near++;
       if (app.turnPhrase(first)) announced++;
     });
   }
-  assert.ok(near >= 5, '첫 회전이 100m 안인 구간이 ' + near + '개');
+  assert.deepStrictEqual(bogus, [], '비안내 표식을 첫 회전으로 예고하는 구간');
+  assert.ok(near >= 5, '첫 회전이 200m 안인 구간이 ' + near + '개');
   assert.strictEqual(announced, near, '방향을 말할 수 없는 구간이 있습니다');
 });
 
-test('checkArrival 이 남은거리로 미리보기를 부른다', () => {
-  assert.match(extractFunction('checkArrival'), /maybePreviewNextRoute\(remainingM\)/);
+test('checkArrival 이 "경로를 따라 남은 거리"로 미리보기를 부른다 (직선거리 대체값을 쓰지 않는다)', () => {
+  const body = extractFunction('checkArrival');
+  assert.match(body, /maybePreviewNextRoute\(legRouteRemainingMeters\(leg\)\)/);
+  assert.doesNotMatch(body, /maybePreviewNextRoute\(remainingM\)/);
+  const along = extractFunction('legRouteRemainingMeters');
+  assert.match(along, /routeGeoM - progressM/);
+  assert.match(along, /: null/, '경로 위치를 모르면 null');
+});
+
+test('이어 달리는 전환(주행 중 nextLeg·앱 onLegAdvanced)은 지도 배율·중심을 그대로 둔다', () => {
+  assert.match(extractFunction('nextLeg'), /applyLeg\(start, \{ continuous: isPlaying \}\)/);
+  assert.match(HTML, /applyLeg\(undefined, \{ continuous: isPlaying \}\)/, 'onLegAdvanced');
+  const apply = extractFunction('applyLeg');
+  assert.match(apply, /if \(!continuous\) drivingZoomApplied = false/, '이어 달리면 주행 배율을 다시 당기지 않는다');
+  assert.match(apply, /keepCameraForLegId = continuous \? leg\.id : null/);
+  const place = extractFunction('placeCameraForNewRoute');
+  assert.match(place, /keepCameraForLegId === legId/);
+  // 고정경로·TMAP 두 경로 모두 이 함수로 카메라를 정한다 (예전엔 직접 setCenter/fitRoute 해서 화면이 튀었다)
+  assert.match(extractFunction('applyFixedRoute'), /placeCameraForNewRoute\(legId\)/);
+  assert.match(extractFunction('fetchTmapRoute'), /placeCameraForNewRoute\(legId\)/);
+  assert.doesNotMatch(extractFunction('applyFixedRoute'), /fitRoute\(\)/);
 });
 
 test('실제 경로가 그려질 때 미리보기 선을 지운다', () => {

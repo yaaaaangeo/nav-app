@@ -51,14 +51,34 @@
             android:foregroundServiceType="location" />
 
         <!-- 휴대폰 첫 화면: 웹앱 (지역·시나리오·구간 선택, 설정, 기록) -->
+        <!-- singleTask: 카카오톡 등에서 경로 파일을 열어도 새 화면을 또 띄우지 않고 이 화면(onNewIntent)으로 받는다
+             (새로 띄우면 입장이 풀리고 웹앱이 두 개가 된다) -->
         <activity
             android:name=".phone.WebActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|density|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 확정 경로 파일(route_*.json) — 카카오톡·Quick Share·내 파일에서 '열기' / '공유 → 수집경로 Auto'.
+                 메신저·파일 앱이 .json 을 application/octet-stream 으로 넘기는 경우가 있어 함께 받는다 (내용은 검사한다) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="application/json" />
+                <data android:mimeType="text/json" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
         </activity>
 

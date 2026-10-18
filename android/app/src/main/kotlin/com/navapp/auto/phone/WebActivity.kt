@@ -54,6 +54,10 @@ class WebActivity : Activity() {
     /** 디버그: 입장하면 고른 구간을 따라 주행 재생 (`--ez replay true`) — 실제 GPS 처럼 1초마다 웹에 측위가 들어간다 */
     private var replayPending = false
     private val stateListener: () -> Unit = { pushToWeb() }
+    /** 웹앱에 입장(ready)했는가 — 받은 경로 파일은 입장한 뒤에 웹으로 넘긴다 */
+    private var webReady = false
+    /** 다른 앱에서 연 확정 경로 파일 {text, name} — 입장 전이면 여기서 기다린다 */
+    private var pendingRouteFile: JSONObject? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -135,12 +139,58 @@ class WebActivity : Activity() {
         AppState.webAlive = true
         AppState.addListener(stateListener)
         ensureLocation()
+        takeRouteFile(intent)   // 카카오톡 등에서 경로 파일을 열어 앱이 처음 켜진 경우
         if (Build.VERSION.SDK_INT >= 33) {
             // 제스처 뒤로 가기(Android 13+) — 앱을 닫지 않고 뒤로 보낸다
             onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
                 moveTaskToBack(true)
             }
         }
+    }
+
+    /** 앱이 켜져 있을 때 다른 앱에서 경로 파일을 열었다 (singleTask) */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        takeRouteFile(intent)
+    }
+
+    /**
+     * 받은 파일을 읽어 웹앱으로 넘긴다 → 웹앱이 검사·미리보기를 띄우고, 운전자가 확인하면 적용한다.
+     * 읽기는 백그라운드에서 (큰 파일·느린 저장소), 크기 제한(RoutePackage.MAX_BYTES)을 넘으면 거부.
+     */
+    private fun takeRouteFile(i: Intent?) {
+        val uri = IncomingFile.uriOf(i) ?: return
+        val name = runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        }.getOrNull() ?: "경로 파일"
+        Thread {
+            val r = runCatching {
+                contentResolver.openInputStream(uri)?.use { IncomingFile.readText(it, com.navapp.auto.data.RoutePackage.MAX_BYTES) }
+                    ?: error("파일을 열 수 없습니다")
+            }
+            runOnUiThread {
+                r.onSuccess { text ->
+                    Log.i(TAG, "경로 파일 받음: $name (${text.length}자)")
+                    pendingRouteFile = JSONObject().put("text", text).put("name", name)
+                    deliverRouteFile()
+                }.onFailure {
+                    Log.w(TAG, "경로 파일을 읽지 못함: $name", it)
+                    Toast.makeText(this, "경로 파일을 읽지 못했습니다: ${it.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
+    }
+
+    private fun deliverRouteFile() {
+        val f = pendingRouteFile ?: return
+        if (!webReady) {
+            Toast.makeText(this, "차량·이름을 고르고 입장하면 받은 경로를 보여 드립니다", Toast.LENGTH_LONG).show()
+            return
+        }
+        pendingRouteFile = null
+        call("onRoutePackageFile", f)
     }
 
     override fun onDestroy() {
@@ -182,7 +232,8 @@ class WebActivity : Activity() {
         }
         val g = AppState.guidance.active
         if (g != lastGuidance) {
-            if (lastGuidance != null) call("onGuidance", JSONObject().put("active", g))
+            if (lastGuidance != null) call("onGuidance", JSONObject().put("active", g)
+                .put("finished", !g && AppState.guidance.lastStopReason == Guidance.StopReason.FINISHED))
             lastGuidance = g
         }
         val v = AppState.guidance.voiceOn
@@ -248,6 +299,8 @@ class WebActivity : Activity() {
                     driveTest = true; uploadFromCar = true
                     web.evaluateJavascript("downloadTodayLog()", null)
                 }
+                webReady = true
+                deliverRouteFile()   // 입장 전에 받아 둔 경로 파일
             }
             "select" -> AppState.selectFromWeb(
                 key = d.optString("key"),
@@ -265,8 +318,13 @@ class WebActivity : Activity() {
             "voice" -> AppState.setVoice(d.optBoolean("on", true))
             "speak" -> AppState.speakInfo(d.optString("text"))
             "save" -> onSave(d)
+            // 확정 경로 — Android 가 다시 검증해 저장하고 안내·차량 화면에 쓴다. 실패하면 웹 화면에 이유를 알린다
+            "routePackage" -> runCatching { AppState.setRoutePackage(d.optString("text")) }
+                .onSuccess { note(it) }
+                .onFailure { note("Android 가 확정 경로를 받지 않았습니다: ${it.message}") }
+            "routePackageClear" -> AppState.clearRoutePackage()
             "status" -> startActivity(Intent(this, MainActivity::class.java))
-            "logout" -> AppState.setSession(null)
+            "logout" -> { AppState.setSession(null); webReady = false }
             else -> Log.w(TAG, "알 수 없는 요청: $type")
         }
     }
@@ -277,6 +335,9 @@ class WebActivity : Activity() {
      * 휴대폰에서 누른 저장은 공유 창도 띄우고, 차량 버튼으로 만든 것은 결과를 차량 화면에 알린다.
      */
     private fun onSave(d: JSONObject) {
+        // 추천 수집 주행 결과(driveresult_*.json)·TMAP 탐색 결과(routecheck_*.json) — 주행기록 엑셀처럼 드라이브 Torres/<n호차>/ 에 올린다.
+        // 엑셀 업로드 순서(차량 버튼·기록 초기화)와 섞이지 않게 따로 처리한다 — 기록을 지우지 않고, 공유 창도 띄우지 않는다.
+        if (d.optString("name").let { it.startsWith("driveresult_") || it.startsWith("routecheck_") }) { saveDriveResult(d); return }
         val fromCar = uploadFromCar
         val test = driveTest
         uploadFromCar = false; driveTest = false
@@ -299,7 +360,7 @@ class WebActivity : Activity() {
         else {
             Toast.makeText(this, "다운로드 폴더에 저장했습니다: $name", Toast.LENGTH_LONG).show()
             // 주행기록은 드라이브로 올라가므로 공유 창을 띄우지 않는다 (공유 창이 덮고 있으면 구글 허용 결과도 늦게 온다)
-            if (!fromCar && !drive) FileSaver.share(this, r, mime)
+            if (!fromCar && !drive) FileSaver.share(this, r, mime, name)
         }
         if (drive) {
             // 드라이브에 올라간 뒤에만 기록을 초기화한다 — 실패하면 기록이 그대로 남아 다시 올릴 수 있다
@@ -323,6 +384,28 @@ class WebActivity : Activity() {
                 Toast.makeText(this, text, Toast.LENGTH_LONG).show()
                 AppState.carMessage(text)
             }
+        }
+    }
+
+    /**
+     * 주행 결과 저장 — 다운로드 폴더에 두고 드라이브에도 올린다 (Route Viewer 가 동기화 폴더에서 자동으로 가져간다).
+     * 드라이브에 못 올리면(로그인·네트워크) 다운로드 폴더 파일을 카카오톡 등으로 보내면 된다.
+     */
+    private fun saveDriveResult(d: JSONObject) {
+        val name = d.optString("name")
+        val mime = d.optString("mime", "application/json")
+        val bytes = android.util.Base64.decode(d.optString("base64"), android.util.Base64.DEFAULT)
+        val r = FileSaver.save(this, name, mime, bytes)
+        Log.i(TAG, "주행 결과 저장: $name ${bytes.size}B → ${r ?: "실패"}")
+        val vehicle = AppState.session?.first.orEmpty()
+        if (vehicle.isBlank()) {
+            Toast.makeText(this, "주행 결과를 다운로드 폴더에 저장했습니다 (차량을 몰라 드라이브에는 올리지 않음)", Toast.LENGTH_LONG).show()
+            return
+        }
+        DriveUploader.upload(this, name, mime, bytes, vehicle) { ok, msg ->
+            val text = if (ok) "주행 결과를 드라이브에 올렸습니다" else "주행 결과 업로드 실패 — 다운로드 폴더에 있습니다 ($msg)"
+            Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            AppState.carMessage(text)
         }
     }
 

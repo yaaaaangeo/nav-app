@@ -42,4 +42,23 @@ class TurnGuide(val steps: List<TurnStep>, startProgressM: Double = 0.0) {
             nextDistanceM = nxt?.let { (it.atM - tracker.progressM).coerceAtLeast(0.0) },
         )
     }
+
+    /**
+     * 음성 안내용 다음 회전 — 지난 회전 이후 처음 나오는 '음성 안내 지점'과 그 다음 음성 지점.
+     * 화면 카드(update)는 바로 앞 지점을 보여 주지만, 그 지점이 뜻을 모르는 코드(음성 없음)이면
+     * 바로 뒤 실제 회전의 500·200·100m 음성이 그 지점을 지날 때까지 막혔다 — 그래서 음성은 이것을 본다.
+     * update 를 먼저 불러 지난 회전 수를 맞춘 뒤 부른다.
+     */
+    fun voiceView(progressM: Double): View? {
+        val i = (passed until steps.size).firstOrNull { steps[it].spec.voiced } ?: return null
+        val j = (i + 1 until steps.size).firstOrNull { steps[it].spec.voiced }
+        val cur = steps[i]
+        val nxt = j?.let { steps[it] }
+        return View(
+            step = cur,
+            distanceM = (cur.atM - progressM).coerceAtLeast(0.0),
+            next = nxt,
+            nextDistanceM = nxt?.let { (it.atM - progressM).coerceAtLeast(0.0) },
+        )
+    }
 }

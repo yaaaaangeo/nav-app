@@ -122,9 +122,14 @@ class Guidance(
         syncLeg()
     }
 
+    /** 마지막으로 안내가 끝난 이유 — 웹 화면이 '모든 구간 완료'를 알아 추천 수집 주행 결과를 '완료'로 마감한다 */
+    var lastStopReason: StopReason? = null
+        private set
+
     fun stop(reason: StopReason) {
         if (!active) return
         active = false
+        lastStopReason = reason
         view = null
         if (reason != StopReason.FINISHED) out(Utterance.STOP)
     }
@@ -189,7 +194,8 @@ class Guidance(
             return
         }
         val legId = drive.leg?.leg?.id ?: return
-        if (v != null) voice.turnAnnouncement(legId, v)?.let { say(it) }
+        // 위치가 확실할 때(v != null)만 말한다. 말할 대상은 음성 안내 지점 기준 (TurnGuide.voiceView)
+        if (v != null && t != null) g?.voiceView(t.progressM)?.let { vv -> voice.turnAnnouncement(legId, vv)?.let { say(it) } }
     }
 
     /** 진행 중인 구간이 바뀌었으면 그 구간의 회전 목록으로 바꾼다 (이전 구간 회전이 남지 않게) */

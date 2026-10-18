@@ -42,9 +42,11 @@ const CONSTS = ['AUTO_LEG_SWITCH_DISTANCE_M', 'AUTO_LEG_SWITCH_MIN_TRAVEL_RATIO'
 const api = (() => {
   const src = `
     const SNAP_JOIN_MAX_M = 150;   // parseTmapRoute 안의 핀 연결 한도와 같은 값
-    ${['AUTO_LEG_SWITCH_DISTANCE_M', 'AUTO_LEG_SWITCH_MIN_TRAVEL_RATIO'].map(extractConst).join('\n')}
+    ${['AUTO_LEG_SWITCH_DISTANCE_M', 'AUTO_LEG_SWITCH_MIN_TRAVEL_RATIO',
+       'DESC_HINTS', 'NOT_A_TURN', 'STEP_ALIGN_WINDOW_M', 'STEP_ALIGN_MAX_LATERAL_M'].map(extractConst).join('\n')}
     let routeCoords = [], routeCum = [];
-    ${['haversine', 'cloneLatLngList', 'cloneRouteSteps', 'normalizeFixedRoute',
+    ${['haversine', 'cloneLatLngList', 'cloneRouteSteps', 'normalizeFixedRoute', 'cumulativeMeters',
+       'alignRouteSteps', 'routeCandidates', 'projectOnSegment', 'descAction',
        'buildCumulative', 'isActionable', 'resolveTurn'].map(extractFunction).join('\n')}
     this.api = {
       haversine, normalizeFixedRoute, isActionable,
@@ -53,7 +55,7 @@ const api = (() => {
       measure(coords){ routeCoords = coords; buildCumulative(); return routeCum[routeCum.length - 1] || 0; },
     };
   `;
-  const ctx = { Math, Number, Array, isFinite, String, Object };
+  const ctx = { Math, Number, Array, isFinite, String, Object, Set };
   vm.createContext(ctx);
   vm.runInContext(extractConst('TURN_TYPE').replace(/^const TURN_TYPE = /, 'const TURN_TYPE = ') , ctx);
   vm.runInContext(src, ctx);
@@ -137,13 +139,15 @@ test('고정경로마다 턴바이턴 안내 지점이 있다', () => {
 test('고정경로가 있으면 TMAP을 호출하지 않는다 (코드 경로 확인)', () => {
   const body = extractFunction('fetchTmapRoute');
   // 경로 요청보다 먼저 고정경로를 적용하고 즉시 반환한다
-  const fixedAt = body.indexOf('applyFixedRoute(FIXED_ROUTES[legId]');
+  const fixedAt = body.indexOf('applyFixedRoute(routeFor(legId)');
   const fetchAt = body.indexOf('await fetch(TMAP.routes');
   assert.ok(fixedAt >= 0, 'applyFixedRoute 분기가 없습니다');
   assert.ok(fetchAt > fixedAt, '고정경로 분기가 TMAP 호출보다 앞에 있어야 합니다');
   assert.match(body.slice(fixedAt, fixedAt + 200), /return;/);
   // routes.json 의 fixedRoutes 를 읽어 FIXED_ROUTES 에 넣는다
   assert.match(extractFunction('loadRoutesJson'), /d\.fixedRoutes/);
+  // routeFor 는 확정 경로(패키지)를 먼저, 다음에 고정경로를 본다
+  assert.match(extractFunction('routeFor'), /lockedRouteFor\(legId\) \|\| FIXED_ROUTES\[legId\]/);
 });
 
 test('routes.json 은 기기 수정본보다 먼저 적용된다 (기기 상태를 덮지 않는다)', () => {

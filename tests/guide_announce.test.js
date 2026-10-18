@@ -31,8 +31,10 @@ function extractConst(name){
   return 'const ' + name + ' = ' + m[1] + ';';
 }
 
-const FUNCS  = ['fmtDist', 'refreshGuidance', 'showTurn'];
-const CONSTS = ['OFF_ROUTE_DISTANCE_M', 'GUIDE_ANNOUNCE_M', 'GUIDE_SOON_M'];
+const FUNCS  = ['fmtDist', 'refreshGuidance', 'showTurn', 'isVoicedStep', 'guideAnnouncement',
+                'guidePhrase', 'spokenMeters'];
+const CONSTS = ['OFF_ROUTE_DISTANCE_M', 'GUIDE_ANNOUNCE_M', 'GUIDE_SOON_M',
+                'GUIDE_STALE_RATIO', 'GUIDE_COVER_M', 'GUIDE_CHAIN_M'];
 
 const OFF_ROUTE_OVER = 10000;   // OFF_ROUTE_DISTANCE_M 보다 확실히 큰 이탈 거리
 
@@ -96,10 +98,48 @@ test('500 · 200 · 100 · 50 m 네 번 모두 안내한다', () => {
 
 test('100 m 안내는 남은 거리가 100 m 이하로 떨어질 때 나온다', () => {
   const app = makeApp(turnAt1000());
+  for (let m = 0; m <= 1000 - 101; m += 10) app.driveTo(m);
   app.driveTo(1000 - 101);                     // 남은 101 m — 아직 아니다
   assert.ok(!app.spoken.some(t => t.startsWith('100미터')));
   app.driveTo(1000 - 100);                     // 남은 100 m — 여기서 발화
   assert.ok(app.spoken.includes('100미터 앞 테헤란로 방면 좌회전'));
+});
+
+test('늦은 측위 — 단계 거리보다 20% 넘게 가까우면 실제 거리로 말한다 (Android VoiceGuide 와 같다)', () => {
+  const app = makeApp(turnAt1000());
+  app.driveTo(1000 - 60);                      // 처음 받은 측위가 이미 60 m 앞 (100 m 단계를 놓침)
+  assert.deepStrictEqual(said(app), ['60미터 앞 테헤란로 방면 좌회전']);
+  app.driveTo(1000 - 50);                      // 말한 거리 근처(15 m 안)의 50 m 단계는 다시 말하지 않는다
+  assert.deepStrictEqual(said(app), ['60미터 앞 테헤란로 방면 좌회전']);
+});
+
+test('짧은 거리의 연속 회전 — 앞 회전 안내에 "이어서 …"로 두 번째 회전을 함께 말한다', () => {
+  const app = makeApp([
+    { lat: 37.5, lng: 127.0, turnType: 12, label: '좌회전', icon: '↰', road: 'A로', desc: '', atMeters: 1000 },
+    { lat: 37.6, lng: 127.1, turnType: 13, label: '우회전', icon: '↱', road: 'B로', desc: '', atMeters: 1060 },
+  ]);
+  for (let m = 0; m <= 950; m += 10) app.driveTo(m);
+  // 화면에도 두 번째 회전이 함께 보인다
+  assert.strictEqual(app.el('turn-then').textContent, '이어서 ▸ ↱ 우회전');
+  for (let m = 960; m <= 1050; m += 10) app.driveTo(m);
+  const chained = said(app).filter(t => t.includes('이어서'));
+  assert.deepStrictEqual(chained, ['100미터 앞 A로 방면 좌회전, 이어서 B로 방면 우회전'], '이어서는 한 번만');
+  assert.ok(said(app).some(t => t.endsWith('B로 방면 우회전') && !t.includes('이어서')),
+    '두 번째 회전도 가까이 가면 따로 한 번 더 말한다');
+});
+
+test('음성 없는 안내 지점(뜻을 모르는 코드)이 앞에 있어도 바로 뒤 실제 회전의 음성 단계를 놓치지 않는다', () => {
+  const app = makeApp([
+    { lat: 37.5, lng: 127.0, turnType: 999, label: '안내 지점', icon: '⬆', road: '', desc: '', atMeters: 900, voiced: false },
+    { lat: 37.6, lng: 127.1, turnType: 12, label: '좌회전', icon: '↰', road: 'A로', desc: '', atMeters: 1000 },
+  ]);
+  for (let m = 0; m <= 980; m += 10) app.driveTo(m);
+  assert.deepStrictEqual(said(app), [
+    '500미터 앞 A로 방면 좌회전',
+    '200미터 앞 A로 방면 좌회전',
+    '100미터 앞 A로 방면 좌회전',
+    '50미터 앞 A로 방면 좌회전',
+  ]);
 });
 
 test('같은 안내 지점에서 100 m 안내를 두 번 하지 않는다', () => {

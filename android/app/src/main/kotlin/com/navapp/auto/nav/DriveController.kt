@@ -44,6 +44,37 @@ class DriveController(
     val leg: LegRoute? get() = scenario?.legs?.getOrNull(legIndex)
 
     /**
+     * 다음 구간 미리보기를 띄운 구간 번호 (-1 = 없음).
+     * 지금 구간 경로를 따라 남은 거리가 NEXT_PREVIEW_REMAIN_M(200m) 이하가 된 측위에서 정해지고,
+     * 그 구간이 끝날 때까지 바뀌지 않는다 — 200m 부근에서 GPS 가 흔들려도 다음 구간 선이 깜빡이지 않는다.
+     */
+    var previewFor: Int = -1
+        private set
+
+    /**
+     * 차량 지도에 지금 구간과 함께 그릴 다음 구간 (없으면 null).
+     *  · 같은 시나리오의 바로 다음 구간만 — 다른 시나리오를 임의로 고르지 않는다. 마지막 구간이면 없다.
+     *  · 고정경로가 없는 구간(실제 도로 경로 없음)은 직선으로 잇지 않고 그리지 않는다.
+     *  · 완료 판정 뒤 다음 구간 준비 중이거나 준비에 실패해도 지금 구간은 그대로 둔다 (이 값만 함께 남는다).
+     */
+    val previewLeg: LegRoute?
+        get() {
+            val sc = scenario ?: return null
+            if (legIndex < 0 || previewFor != legIndex) return null
+            return sc.legs.getOrNull(legIndex + 1)?.takeIf { it.selectable }
+        }
+
+    /** 이번 측위에서 다음 구간 미리보기를 띄울 때인가 — 경로 위(위치 확실)에서 경로를 따라 남은 거리로만 판단한다 */
+    private fun checkPreview(t: ProgressTracker) {
+        if (previewFor == legIndex) return
+        if (!t.locked || t.offRoute || t.status != TrackStatus.ON_ROUTE) return
+        if (t.remainingM > NavThresholds.NEXT_PREVIEW_REMAIN_M) return
+        val sc = scenario ?: return
+        if (sc.legs.getOrNull(legIndex + 1)?.selectable != true) return
+        previewFor = legIndex
+    }
+
+    /**
      * 구간 시작 — 사용자가 고르거나, 저장된 상태를 되살릴 때.
      * 진행 중이던 다음 구간 요청은 이 시점에 무효가 된다.
      */
@@ -57,6 +88,7 @@ class DriveController(
         tracker = ProgressTracker(RouteGeometry(lr.route!!.coords), hint)
         completion = LegCompletion(lr.route.lengthM)
         failure = null
+        previewFor = -1
         phase = Phase.DRIVING
         if (alreadyCompleted) {
             // 완료한 구간에서 앱이 다시 열린 경우 — 다시 완료하지 않고, 마지막이 아니면 다음 구간 준비부터 다시 한다
@@ -68,7 +100,7 @@ class DriveController(
     fun stop() {
         requestSeq++
         scenario = null; legIndex = -1; tracker = null; completion = null
-        phase = Phase.IDLE; failure = null
+        phase = Phase.IDLE; failure = null; previewFor = -1
     }
 
     /** 측위 하나 처리. 상태가 바뀌었으면 true */
@@ -77,6 +109,7 @@ class DriveController(
         val t = tracker ?: return false
         val c = completion ?: return false
         val u = t.update(fix, nowMs)
+        if (phase == Phase.DRIVING) checkPreview(t)
         if (phase == Phase.DRIVING && c.step(t, u)) {
             onLegCompleted()
         }
@@ -123,6 +156,7 @@ class DriveController(
                     completion = LegCompletion(result.route.lengthM)
                     phase = Phase.DRIVING
                     failure = null
+                    previewFor = -1   // 미리보던 구간이 이제 활성 구간 — 그 다음 구간은 다시 200m 전부터
                     onAutoAdvance(sc, nextIndex)
                 }
                 is PrepareResult.Failed -> {

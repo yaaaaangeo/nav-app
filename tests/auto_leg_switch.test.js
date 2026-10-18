@@ -33,7 +33,7 @@ function extractConst(name){
 }
 
 const FUNCS = [
-  'haversine', 'checkArrival', 'legRemainingMeters', 'newAutoSwitchState',
+  'haversine', 'checkArrival', 'legRemainingMeters', 'legRouteRemainingMeters', 'newAutoSwitchState',
   'autoSwitchStateFor', 'stepAutoLegSwitch', 'completeLeg', 'nextLeg',
   'setPanelFolded', 'renderPanelTitle',
 ];
@@ -81,6 +81,7 @@ function makeApp(legs){
     function turnPhrase(step){ return step ? ((step.road ? step.road + ' 방면 ' : '') + step.label) : ''; }
     function renderControls(){}
     function saveCheckpoint(){}
+    function drSync(){}   // 추천 수집 주행 세션 — tests/collection_plan.test.js 에서 따로 본다
     function lsGet(k, d){ return k in __store ? __store[k] : d; }
     function lsSet(k, v){ __store[k] = v; }
     function $(id){ return __el(id); }

@@ -10,6 +10,7 @@ import com.navapp.auto.data.LegRoute
 import com.navapp.auto.data.RoadNetwork
 import com.navapp.auto.data.RouteRepository
 import com.navapp.auto.data.Scenario
+import com.navapp.auto.data.withPackage
 import com.navapp.auto.nav.DriveController
 import com.navapp.auto.nav.Guidance
 import com.navapp.auto.nav.Utterance
@@ -66,6 +67,10 @@ object AppState {
     /** 휴대폰 웹앱에 입장한 차량·이름. 입장 전(null)에는 차량 화면에 입장 대기 화면(🐑)을 보여 준다 */
     var session: Pair<String, String>? = null
         private set
+    /** 확정 경로 패키지 (웹앱이 넘긴 것을 다시 검증한 것). 있으면 경로 목록에 덮어 쓴다 — RoutePackage.kt */
+    var routePackage: com.navapp.auto.data.RoutePackage? = null
+        private set
+
     /** 휴대폰에서 고른 시나리오 — 차량 지도는 이 시나리오 전체를 보여 준다 (자유주행 구역 포함) */
     var viewScenario: Scenario? = null
         private set
@@ -143,7 +148,10 @@ object AppState {
      * 가져온 파일에 그 구간이 없거나 고정경로가 없으면 선택을 해제한다.
      */
     fun reload() {
-        val l = repository.load()
+        val base = repository.load()
+        routePackage = loadStoredPackage()
+        // 확정 경로가 있으면 그 구간은 패키지 경로를 쓰고, 확정 순서의 "<지역>-P" 시나리오가 생긴다
+        val l = base.copy(catalog = base.catalog.withPackage(routePackage))
         loaded = l
         viewScenario = viewScenario?.let { l.catalog.scenario(it.key) }
         val p = prefs()
@@ -207,6 +215,36 @@ object AppState {
         }
     }
 
+    /** 저장된 확정 경로 — 다시 검증해서 쓰고, 만료·손상이면 지운다 */
+    private fun loadStoredPackage(): com.navapp.auto.data.RoutePackage? {
+        val text = repository.loadPackageText() ?: return null
+        return try {
+            com.navapp.auto.data.RoutePackage.parse(text, System.currentTimeMillis())
+        } catch (e: Exception) {
+            android.util.Log.w("AppState", "저장된 확정 경로를 지움: ${e.message}")
+            repository.clearPackage()
+            null
+        }
+    }
+
+    /**
+     * 웹앱이 확정 경로를 넘겼다 (확정·불러오기·앱 다시 열기). 웹을 믿지 않고 다시 검증한다 — 실패하면 예외(이유).
+     * 지금 쓰는 것과 해시가 같으면 아무것도 바꾸지 않는다 (앱을 열 때마다 진행 상태가 처음부터 되지 않게).
+     */
+    fun setRoutePackage(text: String): String {
+        val pkg = com.navapp.auto.data.RoutePackage.parse(text, System.currentTimeMillis())
+        if (routePackage?.sha256 == pkg.sha256) return "확정 경로 v${pkg.routeVersion} (${pkg.code}) 사용 중"
+        repository.savePackage(text)
+        reload()
+        return "차량 화면·안내에 확정 경로 v${pkg.routeVersion} 적용 — 검증 코드 ${pkg.code}"
+    }
+
+    /** 확정 경로 해제 (웹앱에서 해제했거나 만료) */
+    fun clearRoutePackage() {
+        val had = repository.clearPackage() || routePackage != null
+        if (had) reload()
+    }
+
     /** 길 안내가 아닌 알림 음성 (웹앱의 GNSS 예상 구역·자유주행 구역 안내) */
     fun speakInfo(text: String) {
         if (guidance.voiceOn) output(Utterance(text))
@@ -267,6 +305,8 @@ object AppState {
         override fun run() {
             drive.onTick(SystemClock.elapsedRealtime())
             afterGuidance()
+            // 확정 경로 만료 (TMAP 보관 24시간) — 안내 중이 아닐 때 해제한다 (달리는 도중 경로를 빼앗지 않는다)
+            routePackage?.let { if (System.currentTimeMillis() >= it.expiresAtMs && !guidance.active) clearRoutePackage() }
             val sig = "${drive.phase}/${drive.tracker?.status}/${guidance.active}"
             if (sig != lastSignature) {
                 lastSignature = sig

@@ -63,6 +63,13 @@ object NavThresholds {
     /** 위 조건을 모두 만족하는 유효 측위가 이만큼 연달아 나와야 완료 */
     const val COMPLETE_CONSEC = 3
 
+    /* ── 다음 구간 미리보기 (웹앱 NEXT_ROUTE_PREVIEW_M) ── */
+    /**
+     * 지금 구간의 경로를 따라 남은 거리가 이 이하가 되면 다음 구간 경로 전체를 차량 지도에 함께 그린다.
+     * 미리보기 시작일 뿐 완료 기준(COMPLETE_REMAIN_M)과는 따로다 — 완료되기 전까지 다음 구간은 활성 경로가 아니다.
+     */
+    const val NEXT_PREVIEW_REMAIN_M = 200.0
+
     /* ── 다음 구간 출발 방향 (웹앱 legTransitionStart — TMAP 경로 요청 시에만 쓴다) ── */
     const val START_HEADING_TAIL_M = 20.0
     const val START_HEADING_DISTINCT_M = 2.0

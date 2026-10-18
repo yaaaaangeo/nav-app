@@ -59,12 +59,17 @@ data class TurnSpec(
  *   · 101·111 오른쪽 입구, 104·114 오른쪽 출구, 105 왼쪽 출구, 113 전방 입구 — desc 로 확인
  *   · 119 지하차도, 121 터널, 123 지하차도 옆, 131~142 n시 방향 — 방향 정보가 없어 실제 경로 각도로 아이콘을 정한다
  *   · 0·203 "도착지 건너편", 200 출발, 184~189 경유지, 11 단순 직진 — 회전 안내가 아니다 (웹앱 isActionable 과 같은 취지)
+ *   · 122 교량, 150·151 쉼터·휴게소, 191~194 주의 구간, 211~218 횡단보도·엘리베이터, 233 직진 — 공식 코드표의 정보 표식.
+ *     안내 지점으로 남기면 바로 뒤 실제 회전의 카드 자리를 차지한다 (웹앱 NOT_A_TURN 과 같은 목록).
+ *   · 43·44 오른쪽·왼쪽, 120 고가도로 진입, 124 고가도로 옆길 — 공식 코드표 (저장소 데이터에는 아직 없음)
  * 위에 없는 코드는 직진으로 바꾸지 않는다 — UNKNOWN 으로 desc 문구만 보여 주고 음성은 내지 않는다.
+ * 웹앱 index.html 의 TURN_TYPE·NOT_A_TURN 과 같은 표다 — 한쪽을 고치면 다른 쪽도 고친다 (tests/turn_guidance.test.js 가 비교한다).
  */
 object TurnMapper {
 
     /** 회전 안내가 아닌 코드 (표시·음성 모두 하지 않음) */
-    private val NOT_A_TURN = setOf(0, 1, 2, 3, 4, 5, 6, 7, 11, 200, 203, 184, 185, 186, 187, 188, 189)
+    val NOT_A_TURN = setOf(0, 1, 2, 3, 4, 5, 6, 7, 11, 122, 150, 151, 184, 185, 186, 187, 188, 189,
+        191, 192, 193, 194, 200, 203, 211, 212, 213, 214, 215, 216, 217, 218, 233)
 
     fun isGuidance(turnType: Int) = turnType !in NOT_A_TURN
 
@@ -81,6 +86,8 @@ object TurnMapper {
             17 -> TurnSpec(ManeuverType.TURN_NORMAL_LEFT, "10시 방향 좌회전", true)
             18 -> TurnSpec(ManeuverType.TURN_NORMAL_RIGHT, "2시 방향 우회전", true)
             19 -> TurnSpec(ManeuverType.TURN_NORMAL_RIGHT, "4시 방향 우회전", true)
+            43 -> TurnSpec(ManeuverType.KEEP_RIGHT, "오른쪽 방향", true)
+            44 -> TurnSpec(ManeuverType.KEEP_LEFT, "왼쪽 방향", true)
             101 -> TurnSpec(ManeuverType.ON_RAMP_SLIGHT_RIGHT, "오른쪽 고속도로 입구", true)
             102 -> TurnSpec(ManeuverType.ON_RAMP_SLIGHT_LEFT, "왼쪽 고속도로 입구", true)
             103 -> TurnSpec(rampBySide(byAngle, on = true), "전방 고속도로 입구", true)
@@ -96,8 +103,10 @@ object TurnMapper {
             117 -> TurnSpec(ManeuverType.KEEP_RIGHT, "오른쪽 방향", true)
             118 -> TurnSpec(ManeuverType.KEEP_LEFT, "왼쪽 방향", true)
             119 -> TurnSpec(byAngle ?: ManeuverType.UNKNOWN, "지하차도 진입", true)
+            120 -> TurnSpec(byAngle ?: ManeuverType.UNKNOWN, "고가도로 진입", true)
             121 -> TurnSpec(byAngle ?: ManeuverType.UNKNOWN, "터널 진입", true)
             123 -> TurnSpec(byAngle ?: ManeuverType.UNKNOWN, "지하차도 옆길", true)
+            124 -> TurnSpec(byAngle ?: ManeuverType.UNKNOWN, "고가도로 옆길", true)
             in 131..142 -> {
                 // n시 방향. 회전 교차로 출구일 수도 있으나 데이터에서 확인되지 않아 일반 회전으로 표시한다.
                 val h = turnType - 130

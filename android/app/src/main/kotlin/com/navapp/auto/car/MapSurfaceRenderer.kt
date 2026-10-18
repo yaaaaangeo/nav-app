@@ -123,10 +123,14 @@ class MapSurfaceRenderer(
         val key = selectionKey()
         val guiding = AppState.guidance.active
         if (key != lastSelectionKey || guiding != lastGuidance) {
+            // 주행 중 자동 구간 전환이면 보던 방식·배율을 그대로 둔다 — 전환 순간 화면이 경로 전체로 튀지 않게
+            val autoAdvance = key != lastSelectionKey && guiding == lastGuidance && AppState.lastChangeAutomatic
             lastSelectionKey = key
             lastGuidance = guiding
-            following = guiding || key == null
-            if (!following) fitPending = true
+            if (!autoAdvance) {
+                following = guiding || key == null
+                if (!following) fitPending = true
+            }
         }
         render()
     }
@@ -229,13 +233,28 @@ class MapSurfaceRenderer(
     }
 
     private fun drawSelection(canvas: Canvas, pal: Palette, dp: Float, sel: AppState.Selection) {
-        // 같은 시나리오의 다른 구간은 옅게 — 전체 수집 경로 안에서 지금 구간의 위치를 보여 준다
-        linePaint.color = pal.otherLeg
-        linePaint.strokeWidth = 3 * dp
-        for (other in sel.scenario.legs) {
-            val r = other.route ?: continue
-            if (other === sel.leg) continue
-            tracePath(r.coords)
+        val next = AppState.drive.previewLeg
+        // 같은 시나리오의 다른 구간은 옅게 — 전체 수집 경로 안에서 지금 구간의 위치를 보여 준다.
+        // 안내 중에는 지금 구간과 다음 구간 미리보기(200m 전부터)만 보여 준다.
+        if (!AppState.guidance.active) {
+            linePaint.color = pal.otherLeg
+            linePaint.strokeWidth = 3 * dp
+            for (other in sel.scenario.legs) {
+                val r = other.route ?: continue
+                if (other === sel.leg || other === next) continue
+                tracePath(r.coords)
+                canvas.drawPath(path, linePaint)
+            }
+        }
+        // 다음 구간 미리보기 — 지금 구간 아래에 보라로 (웹앱과 같은 색)
+        next?.route?.coords?.let { nc ->
+            linePaint.color = pal.routeCasing
+            linePaint.strokeWidth = 8.5f * dp
+            tracePath(nc)
+            canvas.drawPath(path, linePaint)
+            linePaint.color = pal.next
+            linePaint.strokeWidth = 5.5f * dp
+            tracePath(nc)
             canvas.drawPath(path, linePaint)
         }
         val coords = sel.leg.route!!.coords
@@ -374,7 +393,7 @@ class MapSurfaceRenderer(
         (SystemClock.elapsedRealtimeNanos() - loc.elapsedRealtimeNanos) / 1e9
 
     private class Palette(
-        val background: Int, val road: Int, val route: Int, val routeCasing: Int, val otherLeg: Int, val passed: Int,
+        val background: Int, val road: Int, val route: Int, val routeCasing: Int, val otherLeg: Int, val next: Int, val passed: Int,
         val chevron: Int, val start: Int, val end: Int, val me: Int, val stale: Int,
         val text: Int, val subText: Int, val banner: Int,
     )
@@ -390,6 +409,7 @@ class MapSurfaceRenderer(
         private val LIGHT = Palette(
             background = Color.rgb(238, 240, 243), road = Color.rgb(204, 210, 219),
             route = Color.rgb(37, 99, 235), routeCasing = Color.WHITE, otherLeg = Color.argb(110, 59, 130, 246),
+            next = Color.rgb(167, 139, 250),
             passed = Color.rgb(156, 163, 175),
             chevron = Color.WHITE, start = Color.rgb(22, 163, 74), end = Color.rgb(220, 38, 38),
             me = Color.rgb(234, 88, 12), stale = Color.rgb(148, 163, 184),
@@ -398,6 +418,7 @@ class MapSurfaceRenderer(
         private val DARK = Palette(
             background = Color.rgb(18, 21, 28), road = Color.rgb(48, 55, 68),
             route = Color.rgb(96, 165, 250), routeCasing = Color.rgb(11, 14, 20), otherLeg = Color.argb(110, 96, 165, 250),
+            next = Color.rgb(196, 181, 253),
             passed = Color.rgb(75, 85, 99),
             chevron = Color.rgb(11, 14, 20), start = Color.rgb(74, 222, 128), end = Color.rgb(248, 113, 113),
             me = Color.rgb(251, 146, 60), stale = Color.rgb(100, 116, 139),
