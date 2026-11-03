@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nav-app-v4-20261019a';   // v4.3 — 성능 개선(엑셀 라이브러리 늦게 받기 · 주행 현황 레이어 선만 바꾸기). 이름을 바꿔 옛 캐시를 비운다
+const CACHE_NAME = 'nav-app-v4-20261027a';   // v4.4 — 궤적 주간·야간 교대별 저장 · 카카오톡 인앱 브라우저 → 외부 브라우저 안내. 이름을 바꿔 옛 캐시를 비운다
 const APP_SHELL = ['./', './index.html', './manifest.json'];
 
 function dataCacheKey(request) {

@@ -295,8 +295,8 @@ test('배선 — 주행 측위마다 도로 판정, 궤적 저장·복원에 함
   assert.match(drive, /appendTrailPoint\(lat, lng, drivePeriodKST\(now\)\)/);
   assert.match(extractFunction('saveSectorTrail'), /saveSectorCoverage\(/);
   const restore = extractFunction('restoreSectorTrail');
-  assert.ok(restore.indexOf('restoreSectorCoverage') < restore.indexOf('inTrailRetentionWindow'),
-    '오전 기록은 보존 시간대 밖에서도 되살린다');
+  assert.ok(restore.indexOf('restoreSectorCoverage') < restore.indexOf('trailEntryCurrent'),
+    '오전 기록은 궤적 교대와 상관없이 되살린다');
   assert.match(extractFunction('clearSectorTrail'), /clearSectorCoverage\(\)/);
   const legend = extractFunction('renderTrailStats');
   ['오전 ', '오후 ', '오전+오후 ', '미주행 '].forEach(t => assert.ok(legend.includes(t), t));

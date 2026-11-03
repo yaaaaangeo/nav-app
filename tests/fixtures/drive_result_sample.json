@@ -888,10 +888,10 @@
   "date": "2026-09-17",
   "fromTime": "09:30:00",
   "toTime": "11:21:21",
-  "fileNamePrefix": "주행기록_"
+  "expectedFileNamePrefix": "2호차_20260917_강남확정v1"
  },
  "integrity": {
   "algorithm": "SHA-256",
-  "sha256": "f07dcac3cb8e32a4c3f0f3c9d21ca39abf2fc15c73706809e7e82a119c2707d1"
+  "sha256": "c28bf822d7ebe143a41990c76b8a44b8fec15f30c6a39a0d5afab8ed160b270f"
  }
 }

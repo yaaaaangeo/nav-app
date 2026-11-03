@@ -25,14 +25,17 @@ function extractFunction(name){
 }
 
 const FUNCS = ['downloadTodayLog', 'deleteTripEntriesUpTo', 'getAllTripEntries', 'countAllTripEntries', 'addTripEntry',
-               'appLogStore', 'appSave', 'gnssLogCols'];
+               'appLogStore', 'appSave', 'gnssLogCols',
+               'tripLogFileName', 'tripLogFileStem', 'safeFileNamePart', 'vehicleFileLabel', 'driveContentLabel', 'kstParts', 'isSectorScenario'];
+const NAME_CONSTS = ['TRIP_LOG_DEFAULT_LABEL', 'COURSE_SHORT_NAMES']
+  .map(n => { const m = HTML.match(new RegExp('const ' + n + ' = [^\n]*')); assert.ok(m, n); return m[0]; });
 
 /**
  * native: true 이면 Android 저장소(NavApp.logAppend …)가 있는 앱 — 기록은 app.native 에 쌓인다.
  * 아니면 옛 앱처럼 IndexedDB(여기서는 localStorage 대체 경로)를 쓴다.
  */
-function makeApp(rows, { native = false } = {}){
-  const app = { posts: [], store: { log: native ? [] : rows }, alerts: 0, native: native ? rows.map(r => JSON.stringify(r)) : null };
+function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 'a' } = {}){
+  const app = { posts: [], store: { log: native ? [] : rows }, alerts: 0, native: native ? rows.map(r => JSON.stringify(r)) : null, named, loc, scKey };
   const src = `
     const APP_MODE = true;
     const NAV_APP = __app.native ? {
@@ -41,13 +44,19 @@ function makeApp(rows, { native = false } = {}){
       logAll(){ return '[' + __app.native.slice().sort((a, b) => JSON.parse(a)._id.localeCompare(JSON.parse(b)._id)).join(',') + ']'; },
       logCount(){ return __app.native.length; },
       logDeleteUpTo(u){ const n = __app.native.length; __app.native = __app.native.filter(j => JSON.parse(j)._id > u); return n - __app.native.length; },
+      ...(__app.named ? { namedTripLog(){ return true; } } : {}),
     } : null;
+    const APP_NAMED_TRIP_LOG = !!(NAV_APP && typeof NAV_APP.namedTripLog === 'function');
+    ${NAME_CONSTS.join('\n')}
+    const SCENARIOS = { 강남: { a: { name: 'ㄹ자 그리드', legs: [] }, g: { name: '삼성동', legs: [], sector: [[0,0],[0,1],[1,1]] } } };
+    const loc = __app.loc, scKey = __app.scKey;
     const K = { log: 'log' };
     function lsGet(k, d){ return __app.store[k] === undefined ? d : __app.store[k]; }
     function lsSet(k, v){ __app.store[k] = v; }
     function openTripDB(){ return Promise.reject(new Error('IndexedDB 미지원')); }
     function appPost(type, payload){ __app.posts.push([type, payload]); }
     function todayKey(){ return '2026-10-10'; }
+    const IN_KAKAO = false;
     function getTripEntriesByDate(){ throw new Error('앱에서는 날짜별로 읽지 않는다'); }
     function alert(){ __app.alerts++; }
     const sessionStorage = { getItem(){ return '09:00'; } };
@@ -105,4 +114,28 @@ test('Android 저장소 — 업로드 확인 뒤 upTo 까지만 지운다', asyn
   const app = makeApp([row('1760100000001_a'), row('1760100000002_b'), row('1760100000105_c')], { native: true });
   await app.api.deleteTripEntriesUpTo('1760100000002_b');
   assert.deepStrictEqual(app.native.map(j => JSON.parse(j)._id), ['1760100000105_c']);
+});
+
+test('새 이름을 아는 APK: 3호차_YYYYMMDD_주행내용.xlsx + tripLog 표시 (드라이브 업로드·초기화는 그대로)', async () => {
+  const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01')], { native: true, named: true });
+  await app.api.downloadTodayLog();
+  const [type, d] = app.posts[0];
+  assert.strictEqual(type, 'save');
+  assert.match(d.name, /^2호차_\d{8}_강남ㄹ\.xlsx$/);
+  assert.strictEqual(d.tripLog, true);
+  assert.strictEqual(d.resetUpTo, '1760100000002_b');
+  assert.strictEqual(d.vehicle, '토레스 2호차');
+});
+
+test('새 이름을 아는 APK: 자유주행 구역이면 동네 이름, 기록이 없을 때 알림에도 같은 이름', async () => {
+  const app = makeApp([], { native: true, named: true, scKey: 'g' });
+  await app.api.downloadTodayLog();
+  assert.match(app.posts[0][1].name, /^2호차_\d{8}_삼성동\.xlsx$/);
+  assert.strictEqual(app.posts[0][1].empty, true);
+});
+
+test('예전 APK(namedTripLog 없음)에는 예전 이름 그대로 — 이름으로 드라이브 업로드를 정하므로', async () => {
+  const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01')], { native: true });
+  await app.api.downloadTodayLog();
+  assert.match(app.posts[0][1].name, /^주행기록_2026-10-10_\d{4}\.xlsx$/);
 });

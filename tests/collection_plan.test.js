@@ -45,7 +45,7 @@ const CONSTS = ['ROUTE_PKG_FORMAT', 'ROUTE_PKG_SCHEMA', 'ROUTE_PKG_C14N', 'ROUTE
   'ROUTE_PKG_CLOCK_SKEW_MS', 'ROUTE_PKG_BOUNDS', 'ROUTE_PKG_SECRET_KEY', 'ROUTE_PKG_REGION_CODE', 'LOCKED_SC_KEY',
   'ROUTE_COMPARE_TOL_M', 'TURN_TYPE', 'NOT_A_TURN', 'DESC_HINTS', 'STEP_ALIGN_WINDOW_M', 'STEP_ALIGN_MAX_LATERAL_M',
   'START_HEADING_TAIL_M', 'START_HEADING_DISTINCT_M', 'START_HEADING_JOIN_M', 'START_HEADING_KINK_DEG', 'TMAP_MAX_PASS_POINTS',
-  'OFF_ROUTE_DISTANCE_M',
+  'OFF_ROUTE_DISTANCE_M', 'TRIP_LOG_DEFAULT_LABEL', 'COURSE_SHORT_NAMES',
   'CP_FORMAT', 'DR_FORMAT', 'CP_SCHEMA', 'CP_MAX_ITEMS', 'CP_MAX_GEOMETRY', 'CP_MAX_PASSES', 'CP_MAX_NEIGHBORS', 'CP_MAX_NEIGHBOR_POINTS',
   'CP_TOLERANCE_M', 'CP_MIN_COVERAGE', 'CP_SAME_POINT_M', 'CP_SCENARIO_KEY', 'DR_SESSION_STALE_MS', 'DR_SAVE_THROTTLE_MS', 'DR_GAP_SEC', 'DR_JUMP_MS',
   'DR_VALID_ACC_M', 'DR_MAX_EVENTS', 'DR_KEEP_RESULTS', 'CP_TMAP_ATTEMPTS', 'CP_NO_RETRY_CAUSES', 'CP_CAUSE_LABEL', 'CP_ROUTE_LIMITS',
@@ -66,6 +66,7 @@ const FUNCS = ['c14n', 'sha256Hex', 'routePackageHash', 'routePackageCode', 'rou
   'verifyPlanPackage', 'cpToggleSkipDir',
   'cpRecordDirectionCheck', 'cpDirectionChecks', 'cpDropFailedVisits', 'buildRouteCheckDoc', 'exportRouteCheck', 'cpItemStatus',
   'newLinkId', 'drPkgPlanLink', 'drSave', 'drEvent', 'drStartSession', 'drSync', 'drOnFix', 'drOnOffRoute', 'drOnPause',
+  'safeFileNamePart', 'vehicleFileLabel', 'driveContentLabel', 'tripLogFileStem', 'tripLogFilePrefix',
   'buildDriveResult', 'driveResultFileName', 'drFinalize', 'exportDriveResult', 'recoverDriveSession'];
 
 const START = Date.parse('2026-09-17T00:30:00Z');   // 09:30 KST — 계획 날짜(2026-09-17)의 아침
@@ -95,7 +96,7 @@ function makePhone(opts){
     let CP_STATE = null, cpImportPreview = null, DR_SESSION = null, drLastSaveAt = 0;
     let loc = '강남', scKey = 'a', legs = [], legIdx = 0, isPlaying = false;
     let progressM = 0, routeGeoM = 0, activeRouteLegId = null;
-    const APP_MODE = false;
+    const APP_MODE = false, APP_NAMED_TRIP_LOG = false;
     const doneSet = new Set();
     function nearestIndex(){} nearestIndex.lastDistance = 5;
     function appPost(type, payload){ __posts.push([type, payload]); }
@@ -453,7 +454,9 @@ function checkResultShape(r, p){
   assert.ok(!text.includes('SECRET-APPKEY'));
   assert.ok(!/"coords"|"lat"\s*:/.test(text), 'GPS 원본 좌표를 넣지 않는다 (원본은 주행기록 엑셀)');
   assert.strictEqual(r.gpsSource.kind, 'nav-app-trip-log');
-  assert.strictEqual(r.gpsSource.fileNamePrefix, '주행기록_');
+  // 예상 이름(참고용) — 실제 파일 이름처럼 보이는 fileNamePrefix 칸은 두지 않는다 (이름 규칙은 trip_log_name.test.js)
+  assert.match(r.gpsSource.expectedFileNamePrefix, /^2호차_\d{8}_[^_.]+$/);
+  assert.ok(!('fileNamePrefix' in r.gpsSource));
 }
 
 test('계획 연결 확정 경로로 끝까지 달리면 "완료"로 마감 — 결과 파일 저장·내보내기 (공용 시험 파일)', async () => {

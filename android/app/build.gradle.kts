@@ -13,8 +13,8 @@ android {
         applicationId = "com.navapp.auto"
         minSdk = 26
         targetSdk = 36          // Google Play: 2026-08-31 부터 신규·업데이트 앱은 API 36 이상
-        versionCode = 4
-        versionName = "4.0.0"
+        versionCode = 5
+        versionName = "4.1.0"   // 4.1.0 — 주행기록 엑셀 새 이름(NavApp.namedTripLog · save 의 tripLog 표시)
 
         // 브이월드(국토교통부 공간정보 오픈플랫폼) 배경지도 인증키 — 저장소에 올리지 않는다.
         // android/local.properties 에 vworld.key=<키> 를 적는다. 없으면 차량 화면은 도로선 그림으로 돌아간다.

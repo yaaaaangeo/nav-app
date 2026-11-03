@@ -272,6 +272,10 @@ class WebActivity : Activity() {
         @JavascriptInterface fun logCount(): Int = runCatching { AppState.tripLog.count() }.getOrDefault(0)
         @JavascriptInterface fun logDeleteUpTo(upTo: String): Int = runCatching { AppState.tripLog.deleteUpTo(upTo) }.getOrDefault(0)
         @JavascriptInterface fun logClear() { runCatching { AppState.tripLog.clear() } }
+
+        // 이 앱은 save 의 tripLog 표시로 주행기록을 알아본다 — 웹이 이걸 보고 '3호차_20261027_삼성동.xlsx' 같은 새 이름을 쓴다.
+        // 없는 예전 APK 에는 웹이 예전 이름('주행기록_…')을 보낸다 (이름으로만 드라이브 업로드를 정했으므로).
+        @JavascriptInterface fun namedTripLog(): Boolean = true
     }
 
     private fun handle(type: String, d: JSONObject) {
@@ -353,7 +357,8 @@ class WebActivity : Activity() {
         }
         val mime = d.optString("mime", "application/octet-stream")
         val bytes = android.util.Base64.decode(d.optString("base64"), android.util.Base64.DEFAULT)
-        val drive = name.startsWith("주행기록_") || test
+        // 주행기록: 웹이 tripLog 로 알려 준다 (새 이름). '주행기록_' 이름은 예전 웹앱과 맞추려고 남긴다
+        val drive = d.optBoolean("tripLog") || name.startsWith("주행기록_") || test
         val r = FileSaver.save(this, name, mime, bytes)
         Log.i(TAG, "저장: $name ${bytes.size}B → ${r ?: "실패"} (차량 버튼=$fromCar)")
         if (r == null) Toast.makeText(this, "파일을 저장하지 못했습니다", Toast.LENGTH_LONG).show()

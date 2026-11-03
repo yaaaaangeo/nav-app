@@ -42,8 +42,8 @@ const FUNCS = ['fullscreenElement', 'toggleFullscreen', 'enterFullscreen', 'exit
  * mode: 'std'(표준) · 'webkit'(구형 사파리) · 'none'(미지원)
  * behavior: 'ok' · 'reject'(카카오톡처럼 거절) · 'throw' · 'ignore'(조용히 무시)
  */
-function makeBrowser({ mode = 'std', behavior = 'ok' } = {}){
-  const calls = { request: [], exit: 0, toast: [], viewport: 0 };
+function makeBrowser({ mode = 'std', behavior = 'ok', kakao = false } = {}){
+  const calls = { request: [], exit: 0, toast: [], viewport: 0, kakao: [] };
   const timers = [];
   const btn = {
     innerHTML: '', title: '', attrs: {},
@@ -79,12 +79,15 @@ function makeBrowser({ mode = 'std', behavior = 'ok' } = {}){
     let fullscreenCheckTimer = null;
     function $(id){ return id === 'btn-fullscreen' ? __btn : null; }
     function toast(m){ __calls.toast.push(m); }
+    const IN_KAKAO = __kakao;
+    const KAKAO_REASON = { fullscreen: 'kakao-fullscreen' };
+    function showKakaoNotice(r){ __calls.kakao.push(r); }
     function handleViewportChange(){ __calls.viewport++; }
     ${FUNCS.map(extractFunction).join('\n')}
     this.api = { toggleFullscreen, onFullscreenChange, renderFullscreenState, onFullscreenError };
   `;
   const ctx = {
-    __btn: btn, __calls: calls, document: doc,
+    __btn: btn, __calls: calls, __kakao: kakao, document: doc,
     setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
     clearTimeout: id => { if (id && timers[id - 1]) timers[id - 1].fn = null; },
   };
@@ -228,4 +231,12 @@ test('CSS — 전체화면 규칙은 표준/webkit을 따로 적고, 헤더는 �
 test('CSS — 지도 버튼은 공간이 모자랄 때만 왼쪽 줄로 넘긴다', () => {
   assert.match(CSS, /#map-tools\{[^}]*grid-template-rows:repeat\(auto-fit,40px\)[^}]*direction:rtl;max-height:calc\(100% - 118px\)/);
   assert.match(CSS, /#map-tools > \*\{direction:ltr;\}/);
+});
+
+test('카카오톡 안에서 막히면 토스트 대신 외부 브라우저 안내 창을 띄운다', async () => {
+  const b = makeBrowser({ behavior: 'reject', kakao: true });
+  b.toggleFullscreen();
+  await b.settle();
+  assert.deepStrictEqual(b.calls.toast, []);
+  assert.deepStrictEqual(b.calls.kakao, ['kakao-fullscreen']);
 });

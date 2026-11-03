@@ -76,6 +76,8 @@ function makeApp(opts = {}){
     function getTimeOfDay(){ return '주간'; }
     function getLocationLabel(){ return '강남'; }
     function todayKey(){ return '2026-10-06'; }
+    const IN_KAKAO = false;
+    function tripLogFileName(ext){ return '1호차_20261006_주행기록.' + ext; }
     function nowHM(d){ return new Date(d).toISOString().slice(11, 19); }
     function alert(){}
     const sessionStorage = { getItem(){ return '09:00:00'; } };
