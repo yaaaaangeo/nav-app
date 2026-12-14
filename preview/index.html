@@ -825,7 +825,7 @@ input,select{font-family:inherit;}
 
 <script async src="https://accounts.google.com/gsi/client"></script>
 <script async src="https://apis.google.com/js/api.js"></script>
-<script src="./web-drive.js?v=4"></script>
+<script src="./web-drive.js?v=5"></script>
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -4819,6 +4819,7 @@ function tripLogFilePrefix(now = new Date()){
 
 async function downloadTodayLog(options){
   if (IN_KAKAO){ showKakaoNotice(KAKAO_REASON.download); return; }   // 엑셀(XLSX.writeFile)도 blob 다운로드라 막힌다
+  const exportVehicle = options && options.webVehicle || vehicle;
   const today = todayKey();
   // 앱: 마지막으로 드라이브에 올린(초기화한) 뒤의 기록 전부 — 자정을 넘겨도 이어진다
   let rows0 = APP_MODE
@@ -4840,7 +4841,7 @@ async function downloadTodayLog(options){
   }
 
   const loginTime = sessionStorage.getItem('navpreview-login-time') || '';
-  const infoRow = ['차량', vehicle, '입장시각', loginTime];   // 사람 이름은 남기지 않는다 (Route Viewer 는 A1 '차량'·B1 값만 읽는다)
+  const infoRow = ['차량', exportVehicle, '입장시각', loginTime];   // 사람 이름은 남기지 않는다 (Route Viewer 는 A1 '차량'·B1 값만 읽는다)
   const headers = ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','교통밀도','차량속도(km/h)']
     .concat(GNSS_LOG_HEADERS);
 
@@ -4878,7 +4879,7 @@ async function downloadTodayLog(options){
         return;
       }
       if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
-        await WebDrive.enqueue(options.webQueueId + '-gps', tripLogFileName('xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]));
+        await WebDrive.enqueue(options.webQueueId + '-gps', tripLogFileName('xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]), exportVehicle);
         return;
       }
       XLSX.writeFile(wb, tripLogFileName('xlsx'));
@@ -4894,7 +4895,7 @@ async function downloadTodayLog(options){
   // 앱: CSV 도 주행기록으로 드라이브에 올린다 (기록 초기화는 엑셀일 때만 — 예전과 같다)
   if (APP_MODE){ appSave(csvName, 'text/csv;charset=utf-8', textToBase64('\uFEFF' + csv), { tripLog: true }); return; }
   if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
-    await WebDrive.enqueue(options.webQueueId + '-gps', csvName, 'text/csv;charset=utf-8', new Blob(['\uFEFF' + csv]));
+    await WebDrive.enqueue(options.webQueueId + '-gps', csvName, 'text/csv;charset=utf-8', new Blob(['\uFEFF' + csv]), exportVehicle);
     return;
   }
   downloadBlob('\uFEFF' + csv, csvName, 'text/csv;charset=utf-8');
@@ -9151,8 +9152,8 @@ function drFinalize(endReason, opts){
   exportDriveResult(r);
   if (!APP_MODE && typeof WebDrive !== 'undefined' && (endReason === 'completed' || endReason === 'manual_stop')) {
     Promise.resolve().then(async () => {
-      await WebDrive.enqueue(r.resultId + '-result', driveResultFileName(r), 'application/json', new Blob([JSON.stringify(r)]));
-      await downloadTodayLog({ webQueueId: r.resultId, driveDate: r.driveDate });
+      await WebDrive.enqueue(r.resultId + '-result', driveResultFileName(r), 'application/json', new Blob([JSON.stringify(r)]), r.vehicle);
+      await downloadTodayLog({ webQueueId: r.resultId, driveDate: r.driveDate, webVehicle: r.vehicle });
     }).catch(e => { console.warn('Drive outbox error:', e); window.webDriveNotice('전송 준비에 실패했습니다. 주행 기록은 기기에 남아 있습니다.'); });
   }
   // 주행이 끝나면 GPS 원본도 전달한다. 업로드 성공 후에도 자동 전송에서는
@@ -9611,7 +9612,7 @@ function bindEvents(){
   $('mi-web-send-log').classList.toggle('hidden', APP_MODE);
   $('mi-web-drive-status').classList.toggle('hidden', APP_MODE);
   window.webDriveNotice = msg => toast(msg, 6000);
-  $('mi-web-drive').onclick = () => { closeMenu(); try { WebDrive.connect(); } catch (e) { toast(e.message, 6000); } };
+  $('mi-web-drive').onclick = () => { closeMenu(); try { WebDrive.connect(vehicle); } catch (e) { toast(e.message, 6000); } };
   $('mi-web-send-log').onclick = () => {
     closeMenu();
     if (typeof WebDrive === 'undefined') { alert('Drive 연결 기능을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'); return; }
@@ -9627,10 +9628,12 @@ function bindEvents(){
   $('mi-web-drive-status').onclick = async () => {
     closeMenu();
     try {
-      const s = await WebDrive.status();
+      const s = await WebDrive.status(vehicle);
       const n = await countTripEntriesByDate(todayKey());
       alert('Drive 전송 상태\n\n폴더 선택: ' + (s.connected ? '완료' : '연결 필요') +
-        '\n오늘 GPS 기록: ' + n + '건\n전송 대기 파일: ' + s.queued + '개\n전송 중: ' + (s.running ? '예' : '아니요') +
+        '\n오늘 GPS 기록: ' + n + '건\n이 차량의 전송 대기 파일: ' + s.queued + '개' +
+        (s.unassigned ? '\n차량 정보 없는 이전 대기 파일: ' + s.unassigned + '개 (자동 전송하지 않음)' : '') +
+        '\n전송 중: ' + (s.running ? '예' : '아니요') +
         '\n최근 상태: ' + s.lastResult);
     } catch (e) { alert('전송 상태를 확인하지 못했습니다. 페이지를 새로고침해 주세요.'); }
   };

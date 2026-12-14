@@ -4,7 +4,21 @@
   const API_KEY = 'AIzaSyAintwtc7IFhuo_8BrjMqiHqGj2tAlHmsw';
   const APP_ID = '864428469037';
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
-  let token = '', expiresAt = 0, folder = '', running = false, queuedDuringFlush = false, lastResult = '아직 전송을 시도하지 않았습니다.';
+  const FOLDERS_KEY = 'nav-app-preview-drive-vehicle-folders-v1';
+  let token = '', expiresAt = 0, folder = '', connectedVehicle = '', running = false, queuedDuringFlush = false, lastResult = '아직 전송을 시도하지 않았습니다.';
+
+  function vehicleKey(value) {
+    const m = String(value || '').match(/(\d+)\s*호차/);
+    if (!m) throw new Error('먼저 차량을 선택해 주세요.');
+    return m[1] + '호차';
+  }
+  function rememberedFolders() {
+    try { return JSON.parse(root.localStorage.getItem(FOLDERS_KEY) || '{}') || {}; } catch (_) { return {}; }
+  }
+  function rememberFolder(vehicle, id) {
+    const saved = rememberedFolders(); saved[vehicle] = id;
+    root.localStorage.setItem(FOLDERS_KEY, JSON.stringify(saved));
+  }
 
   function database() {
     return new Promise((resolve, reject) => {
@@ -25,11 +39,12 @@
       tx.onerror = tx.onabort = () => { db.close(); reject(tx.error || req.error); };
     });
   }
-  async function enqueue(id, name, mime, data) {
-    await operation('readwrite', s => s.put({ id, name, mime, data }));
+  async function enqueue(id, name, mime, data, vehicle) {
+    const owner = vehicleKey(vehicle);
+    await operation('readwrite', s => s.put({ id, name, mime, data, vehicle: owner }));
     lastResult = '파일을 기기의 전송 대기열에 저장했습니다.';
     if (running) queuedDuringFlush = true;
-    if (folder && token && Date.now() < expiresAt) flush().catch(report);
+    if (folder && token && connectedVehicle === owner && Date.now() < expiresAt) flush().catch(report);
     else if (root.webDriveNotice) root.webDriveNotice('전송할 기록을 기기에 보관했습니다. 메뉴에서 Drive를 연결해 주세요.');
   }
   function report(error) {
@@ -60,7 +75,7 @@
     try {
       let count = 0;
       while (true) {
-        const items = await operation('readonly', s => s.getAll());
+        const items = (await operation('readonly', s => s.getAll())).filter(item => item.vehicle === connectedVehicle);
         if (!items.length) break;
         for (const item of items) {
           if (Date.now() >= expiresAt) throw new Error('로그인 만료');
@@ -81,32 +96,56 @@
       }
     }
   }
-  function connect() {
+  async function useFolder(id, vehicle) {
+    const meta = await request('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?fields=id,name,mimeType,trashed,capabilities(canAddChildren)');
+    if (meta.trashed || meta.mimeType !== 'application/vnd.google-apps.folder' || !meta.capabilities || meta.capabilities.canAddChildren !== true)
+      throw new Error('선택한 폴더에 기록을 추가할 수 없습니다.');
+    const label = String(meta.name || '').replace(/\s+/g, '');
+    if (label !== vehicle && label !== '토레스' + vehicle) throw new Error(vehicle + ' 폴더를 선택해 주세요.');
+    rememberFolder(vehicle, meta.id);
+    folder = meta.id; connectedVehicle = vehicle;
+    if (root.webDriveNotice) root.webDriveNotice(vehicle + ' 폴더에 연결했습니다.');
+    flush().catch(report);
+  }
+  function connect(selectedVehicle) {
+    const requestedVehicle = vehicleKey(selectedVehicle);
     if (running) throw new Error('전송이 진행 중입니다. 완료 후 다시 연결해 주세요.');
     if (!root.google || !google.accounts || !root.gapi) throw new Error('Google 연결을 불러오는 중입니다. 잠시 후 다시 눌러 주세요.');
-    token = ''; expiresAt = 0; folder = '';
+    token = ''; expiresAt = 0; folder = ''; connectedVehicle = '';
     // requestAccessToken must be called directly from a user gesture.
     const client = google.accounts.oauth2.initTokenClient({ client_id: CLIENT_ID, scope: SCOPE,
-      callback: response => {
+      callback: async response => {
         if (response.error || !response.access_token) return report(new Error(response.error || '로그인 실패'));
         token = response.access_token; expiresAt = Date.now() + Math.max(0, Number(response.expires_in || 0) - 60) * 1000;
+        const previous = rememberedFolders()[requestedVehicle];
+        if (previous) {
+          try { await useFolder(previous, requestedVehicle); return; }
+          catch (e) {
+            const msg = String(e && e.message || '');
+            if (!/Drive HTTP (403|404)|폴더/.test(msg)) { report(e); return; }
+            if (root.webDriveNotice) root.webDriveNotice('기억한 폴더에 접근할 수 없어 다시 선택합니다.');
+          }
+        }
         gapi.load('picker', { callback: () => {
           const view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
             .setIncludeFolders(true).setSelectFolderEnabled(true).setMode(google.picker.DocsViewMode.LIST);
           new google.picker.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(API_KEY).setAppId(APP_ID)
-            .setTitle('주행 기록을 보낼 공유 폴더 선택').setCallback(data => {
+            .setTitle(requestedVehicle + ' 주행 기록 폴더 선택').setCallback(data => {
               if (data.action !== google.picker.Action.PICKED || !data.docs || !data.docs[0]) return;
-              folder = data.docs[0].id;
-              if (root.webDriveNotice) root.webDriveNotice('Drive 폴더를 선택했습니다. 전송 대기 목록을 확인합니다.');
-              flush().catch(report);
+              useFolder(data.docs[0].id, requestedVehicle).catch(e => {
+                lastResult = String(e && e.message || '폴더 확인에 실패했습니다.');
+                if (root.webDriveNotice) root.webDriveNotice(lastResult);
+              });
             }).build().setVisible(true);
         }, onerror: () => report(new Error('폴더 선택 화면 로드 실패')) });
       }, error_callback: e => report(new Error(e.type || '로그인 취소')) });
     client.requestAccessToken({ prompt: '' });
   }
-  async function status() {
+  async function status(selectedVehicle) {
+    const requestedVehicle = vehicleKey(selectedVehicle);
     const items = await operation('readonly', s => s.getAll());
-    return { queued: items.length, connected: !!folder && !!token && Date.now() < expiresAt, running, lastResult };
+    return { queued: items.filter(x => x.vehicle === requestedVehicle).length, unassigned: items.filter(x => !x.vehicle).length,
+      connected: !!folder && !!token && connectedVehicle === requestedVehicle && Date.now() < expiresAt, running, lastResult };
   }
   function setStatus(message) { lastResult = message; }
   root.WebDrive = { connect, enqueue, flush, status, setStatus };

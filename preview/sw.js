@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nav-app-preview-20261214d';   // 시험판만 사용하는 캐시
-const APP_SHELL = ['./', './index.html', './manifest.json', './web-drive.js?v=4'];
+const CACHE_NAME = 'nav-app-preview-20261214e';   // 시험판만 사용하는 캐시
+const APP_SHELL = ['./', './index.html', './manifest.json', './web-drive.js?v=5'];
 
 function dataCacheKey(request) {
   const url = new URL(request.url);
