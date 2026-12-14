@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nav-app-v4-20261019a';   // v4.3 — 성능 개선(엑셀 라이브러리 늦게 받기 · 주행 현황 레이어 선만 바꾸기). 이름을 바꿔 옛 캐시를 비운다
-const APP_SHELL = ['./', './index.html', './manifest.json'];
+const CACHE_NAME = 'nav-app-v4-20261214-drive';
+const APP_SHELL = ['./', './index.html', './manifest.json', './web-drive.js'];
 
 function dataCacheKey(request) {
   const url = new URL(request.url);

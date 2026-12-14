@@ -569,6 +569,7 @@ input,select{font-family:inherit;}
 
 <!-- ══════════ 설정 메뉴 ══════════ -->
 <div id="settings-menu">
+  <div class="mi" id="mi-web-drive">☁️ Drive 연결 · 전송 재시도</div>
   <div class="mi" id="mi-download">📥 주행기록지 (엑셀)<span class="cnt" id="log-count"></span></div>
   <div class="mi" id="mi-clear">🗑️ 오늘 기록 삭제</div>
   <div class="mi" id="mi-traffic">🚦 교통밀도<span class="cnt" id="traffic-state">미측정</span></div>
@@ -795,6 +796,9 @@ input,select{font-family:inherit;}
   </div>
 </div>
 
+<script async src="https://accounts.google.com/gsi/client"></script>
+<script async src="https://apis.google.com/js/api.js"></script>
+<script src="./web-drive.js"></script>
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -4627,13 +4631,17 @@ function loadXlsx(){
   return xlsxLoading;
 }
 
-async function downloadTodayLog(){
+async function downloadTodayLog(options){
   const today = todayKey();
   // 앱: 마지막으로 드라이브에 올린(초기화한) 뒤의 기록 전부 — 자정을 넘겨도 이어진다
-  const rows0 = APP_MODE
+  let rows0 = APP_MODE
     ? (await getAllTripEntries()).sort((a, b) => String(a._id).localeCompare(String(b._id)))
     : (await getTripEntriesByDate(today))
         .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+  if (!APP_MODE && options && options.webQueueId && options.driveDate && options.driveDate !== today) {
+    rows0 = (await getTripEntriesByDate(options.driveDate)).concat(rows0)
+      .sort((a, b) => (String(a.date || '') + String(a.time || '')).localeCompare(String(b.date || '') + String(b.time || '')));
+  }
 
   if (!rows0.length){
     if (APP_MODE){ appPost('save', { empty: true, name: '주행기록_' + today + '.xlsx' }); return; }
@@ -4684,6 +4692,10 @@ async function downloadTodayLog(){
                 { resetUpTo: String(rows0[rows0.length - 1]._id), vehicle: vehicle });
         return;
       }
+      if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
+        await WebDrive.enqueue(options.webQueueId + '-gps', '주행기록_' + today + '.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]));
+        return;
+      }
       XLSX.writeFile(wb, '주행기록_' + today + '.xlsx');
       return;
     } catch (e){ console.warn('.xlsx 실패 → CSV로 대체:', e); }
@@ -4693,6 +4705,10 @@ async function downloadTodayLog(){
     const v = String(c == null ? '' : c);
     return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
   }).join(',')).join('\r\n');
+  if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
+    await WebDrive.enqueue(options.webQueueId + '-gps', '주행기록_' + today + '.csv', 'text/csv;charset=utf-8', new Blob(['\uFEFF' + csv]));
+    return;
+  }
   downloadBlob('\uFEFF' + csv, '주행기록_' + today + '.csv', 'text/csv;charset=utf-8');
 }
 
@@ -8905,10 +8921,17 @@ function drFinalize(endReason, opts){
   lsSet(K.driveResults, kept.slice(0, DR_KEEP_RESULTS));
   lsRemove(K.driveSession);
   exportDriveResult(r);
+  if (!APP_MODE && typeof WebDrive !== 'undefined' && (endReason === 'completed' || endReason === 'manual_stop')) {
+    Promise.resolve().then(async () => {
+      await WebDrive.enqueue(r.resultId + '-result', driveResultFileName(r), 'application/json', new Blob([JSON.stringify(r)]));
+      await downloadTodayLog({ webQueueId: r.resultId, driveDate: r.driveDate });
+    }).catch(e => { console.warn('Drive outbox error:', e); window.webDriveNotice('전송 준비에 실패했습니다. 주행 기록은 기기에 남아 있습니다.'); });
+  }
   const done = r.legs.filter(l => l.status === 'completed' && l.kind === 'collect').length;
   const total = r.legs.filter(l => l.kind === 'collect').length;
   toast('🎯 주행 결과를 저장했습니다 — 방문 ' + done + '/' + total + ' 완료 (' + ({ completed: '완료', manual_stop: '수동 종료', interrupted: '중단', app_restart: '재시작' }[endReason] || endReason) + ')' +
-        ' · 주행기록 엑셀도 올려야 Route Viewer 가 GPS 로 검증합니다', 6000);
+        (!APP_MODE && typeof WebDrive !== 'undefined' && (endReason === 'completed' || endReason === 'manual_stop')
+          ? ' · 주행 기록도 전달 준비를 시작합니다' : ' · 주행기록 엑셀도 올려야 Route Viewer 가 GPS 로 검증합니다'), 6000);
   return r;
 }
 
@@ -9348,6 +9371,9 @@ function bindEvents(){
   setPanelFolded(!!lsGet(K.panelFolded, false));
 
   /* 설정 메뉴 */
+  $('mi-web-drive').classList.toggle('hidden', APP_MODE);
+  window.webDriveNotice = msg => toast(msg, 6000);
+  $('mi-web-drive').onclick = () => { closeMenu(); try { WebDrive.connect(); } catch (e) { toast(e.message, 6000); } };
   $('mi-download').onclick = () => { downloadTodayLog(); closeMenu(); };
   $('mi-clear').onclick = () => { closeMenu(); clearTodayLog(); };
   $('mi-traffic').onclick = cycleTrafficDensity;   // 연속으로 눌러 고를 수 있게 메뉴를 닫지 않는다
