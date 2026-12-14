@@ -825,7 +825,7 @@ input,select{font-family:inherit;}
 
 <script async src="https://accounts.google.com/gsi/client"></script>
 <script async src="https://apis.google.com/js/api.js"></script>
-<script src="./web-drive.js?v=5"></script>
+<script src="./web-drive.js?v=6"></script>
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -4860,8 +4860,14 @@ async function downloadTodayLog(options){
 
   const aoa = [infoRow, [], headers].concat(rows);
 
-  // 입장 뒤 미리 받아 두지만, 아직이면 여기서 기다린다 (못 받으면 CSV 로)
-  if (typeof XLSX === 'undefined' && !(options && options.webNoWait)) await Promise.race([loadXlsx(), new Promise(r => setTimeout(r, XLSX_LOAD_TIMEOUT_MS))]);
+  // 엑셀 기능이 아직 없으면 기다리고, 실패해도 다른 형식으로 바꾸지 않는다.
+  if (typeof XLSX === 'undefined') {
+    if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
+      WebDrive.setStatus('엑셀 파일을 준비하고 있습니다. 최대 20초 기다려 주세요.');
+      toast('엑셀 파일을 준비하고 있습니다. 최대 20초 기다려 주세요.', 20000);
+    }
+    await Promise.race([loadXlsx(), new Promise(r => setTimeout(r, XLSX_LOAD_TIMEOUT_MS))]);
+  }
   if (typeof XLSX !== 'undefined'){
     try {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -4884,21 +4890,13 @@ async function downloadTodayLog(options){
       }
       XLSX.writeFile(wb, tripLogFileName('xlsx'));
       return;
-    } catch (e){ console.warn('.xlsx 실패 → CSV로 대체:', e); }
+    } catch (e){
+      console.warn('엑셀 파일 생성 또는 저장 실패:', e);
+      throw new Error('엑셀 파일을 만들거나 저장하지 못했습니다. 기록은 기기에 남아 있습니다.');
+    }
   }
-
-  const csv = aoa.map(r => r.map(c => {
-    const v = String(c == null ? '' : c);
-    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-  }).join(',')).join('\r\n');
-  const csvName = tripLogFileName('csv');
-  // 앱: CSV 도 주행기록으로 드라이브에 올린다 (기록 초기화는 엑셀일 때만 — 예전과 같다)
-  if (APP_MODE){ appSave(csvName, 'text/csv;charset=utf-8', textToBase64('\uFEFF' + csv), { tripLog: true }); return; }
-  if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
-    await WebDrive.enqueue(options.webQueueId + '-gps', csvName, 'text/csv;charset=utf-8', new Blob(['\uFEFF' + csv]), exportVehicle);
-    return;
-  }
-  downloadBlob('\uFEFF' + csv, csvName, 'text/csv;charset=utf-8');
+  if (typeof xlsxLoading !== 'undefined') xlsxLoading = null;
+  throw new Error('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인한 후 다시 시도해 주세요. 기록은 기기에 남아 있습니다.');
 }
 
 async function clearTodayLog(){
@@ -9154,7 +9152,11 @@ function drFinalize(endReason, opts){
     Promise.resolve().then(async () => {
       await WebDrive.enqueue(r.resultId + '-result', driveResultFileName(r), 'application/json', new Blob([JSON.stringify(r)]), r.vehicle);
       await downloadTodayLog({ webQueueId: r.resultId, driveDate: r.driveDate, webVehicle: r.vehicle });
-    }).catch(e => { console.warn('Drive outbox error:', e); window.webDriveNotice('전송 준비에 실패했습니다. 주행 기록은 기기에 남아 있습니다.'); });
+    }).catch(e => {
+      console.warn('Drive outbox error:', e);
+      const message = e && e.message || '전송 준비에 실패했습니다. 주행 기록은 기기에 남아 있습니다.';
+      WebDrive.setStatus(message); window.webDriveNotice(message);
+    });
   }
   // 주행이 끝나면 GPS 원본도 전달한다. 업로드 성공 후에도 자동 전송에서는
   // 휴대폰 기록을 보존한다 — 실패하거나 중복 전송해도 Route Viewer 가 중복을 제거한다.
@@ -9619,10 +9621,10 @@ function bindEvents(){
     WebDrive.setStatus('주행기록 보내기 버튼을 눌렀습니다. GPS 기록을 읽는 중입니다.');
     toast('오늘 주행기록을 확인하고 있습니다.', 4000);
     const id = 'manual-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    downloadTodayLog({ webQueueId: id, webNoWait: true }).catch(e => {
+    downloadTodayLog({ webQueueId: id }).catch(e => {
       console.warn('Drive 기록 준비 실패:', e);
-      WebDrive.setStatus('파일을 만드는 중 오류가 발생했습니다. GPS 원본은 기기에 남아 있습니다.');
-      toast('기록 전송 준비에 실패했습니다. 기록은 기기에 남아 있습니다.', 6000);
+      WebDrive.setStatus(e && e.message || '파일을 만들지 못했습니다. 기록은 기기에 남아 있습니다.');
+      toast(e && e.message || '파일을 만들지 못했습니다. 기록은 기기에 남아 있습니다.', 7000);
     });
   };
   $('mi-web-drive-status').onclick = async () => {
@@ -9632,12 +9634,13 @@ function bindEvents(){
       const n = await countTripEntriesByDate(todayKey());
       alert('Drive 전송 상태\n\n폴더 선택: ' + (s.connected ? '완료' : '연결 필요') +
         '\n오늘 GPS 기록: ' + n + '건\n이 차량의 전송 대기 파일: ' + s.queued + '개' +
+        (s.blockedCsv ? '\n전송하지 않은 이전 CSV: ' + s.blockedCsv + '개 (주행기록을 다시 보내 주세요)' : '') +
         (s.unassigned ? '\n차량 정보 없는 이전 대기 파일: ' + s.unassigned + '개 (자동 전송하지 않음)' : '') +
         '\n전송 중: ' + (s.running ? '예' : '아니요') +
         '\n최근 상태: ' + s.lastResult);
     } catch (e) { alert('전송 상태를 확인하지 못했습니다. 페이지를 새로고침해 주세요.'); }
   };
-  $('mi-download').onclick = () => { downloadTodayLog(); closeMenu(); };
+  $('mi-download').onclick = () => { closeMenu(); downloadTodayLog().catch(e => alert(e && e.message || '엑셀 파일을 만들지 못했습니다.')); };
   $('mi-clear').onclick = () => { closeMenu(); clearTodayLog(); };
   $('mi-traffic').onclick = cycleTrafficDensity;   // 연속으로 눌러 고를 수 있게 메뉴를 닫지 않는다
   $('mi-wakelock').onclick = async () => {

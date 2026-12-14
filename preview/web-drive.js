@@ -41,6 +41,7 @@
   }
   async function enqueue(id, name, mime, data, vehicle) {
     const owner = vehicleKey(vehicle);
+    if (/\.csv$/i.test(name || '')) throw new Error('주행기록은 엑셀(.xlsx) 파일로만 전송합니다.');
     await operation('readwrite', s => s.put({ id, name, mime, data, vehicle: owner }));
     lastResult = '파일을 기기의 전송 대기열에 저장했습니다.';
     if (running) queuedDuringFlush = true;
@@ -75,7 +76,7 @@
     try {
       let count = 0;
       while (true) {
-        const items = (await operation('readonly', s => s.getAll())).filter(item => item.vehicle === connectedVehicle);
+        const items = (await operation('readonly', s => s.getAll())).filter(item => item.vehicle === connectedVehicle && !/\.csv$/i.test(item.name || ''));
         if (!items.length) break;
         for (const item of items) {
           if (Date.now() >= expiresAt) throw new Error('로그인 만료');
@@ -84,8 +85,9 @@
           count++;
         }
       }
+      const blocked = (await operation('readonly', s => s.getAll())).filter(item => item.vehicle === connectedVehicle && /\.csv$/i.test(item.name || '')).length;
       if (count) lastResult = 'Drive로 ' + count + '개 파일을 전송했습니다.';
-      else if (!silentEmpty) lastResult = '폴더를 선택했습니다. 전송 대기 중인 파일은 없습니다.';
+      else if (!silentEmpty) lastResult = blocked ? '이전 CSV 대기 파일은 전송하지 않습니다. 주행기록을 다시 보내 주세요.' : '폴더를 선택했습니다. 전송 대기 중인 파일은 없습니다.';
       if (root.webDriveNotice && (count || !silentEmpty)) root.webDriveNotice(lastResult);
       succeeded = true;
     } finally {
@@ -144,7 +146,9 @@
   async function status(selectedVehicle) {
     const requestedVehicle = vehicleKey(selectedVehicle);
     const items = await operation('readonly', s => s.getAll());
-    return { queued: items.filter(x => x.vehicle === requestedVehicle).length, unassigned: items.filter(x => !x.vehicle).length,
+    return { queued: items.filter(x => x.vehicle === requestedVehicle && !/\.csv$/i.test(x.name || '')).length,
+      blockedCsv: items.filter(x => x.vehicle === requestedVehicle && /\.csv$/i.test(x.name || '')).length,
+      unassigned: items.filter(x => !x.vehicle).length,
       connected: !!folder && !!token && connectedVehicle === requestedVehicle && Date.now() < expiresAt, running, lastResult };
   }
   function setStatus(message) { lastResult = message; }
