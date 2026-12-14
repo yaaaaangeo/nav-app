@@ -1,5 +1,5 @@
-const CACHE_NAME = 'nav-app-preview-20261214a';   // v4.4 — 궤적 주간·야간 교대별 저장 · 카카오톡 인앱 브라우저 → 외부 브라우저 안내. 이름을 바꿔 옛 캐시를 비운다
-const APP_SHELL = ['./', './index.html', './manifest.json', './web-drive.js'];
+const CACHE_NAME = 'nav-app-preview-20261214b';   // 시험판만 사용하는 캐시
+const APP_SHELL = ['./', './index.html', './manifest.json', './web-drive.js?v=2'];
 
 function dataCacheKey(request) {
   const url = new URL(request.url);

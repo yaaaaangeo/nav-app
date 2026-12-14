@@ -66,7 +66,9 @@
           count++;
         }
       }
-      if (count && root.webDriveNotice) root.webDriveNotice('Drive로 ' + count + '개 파일을 전송했습니다.');
+      if (root.webDriveNotice) root.webDriveNotice(count
+        ? 'Drive로 ' + count + '개 파일을 전송했습니다.'
+        : '폴더를 선택했습니다. 전송 대기 중인 파일은 없습니다.');
       succeeded = true;
     } finally {
       running = false;
@@ -92,7 +94,7 @@
             .setTitle('주행 기록을 보낼 공유 폴더 선택').setCallback(data => {
               if (data.action !== google.picker.Action.PICKED || !data.docs || !data.docs[0]) return;
               folder = data.docs[0].id;
-              if (root.webDriveNotice) root.webDriveNotice('Drive 폴더를 선택했습니다. 대기 중인 기록을 전송합니다.');
+              if (root.webDriveNotice) root.webDriveNotice('Drive 폴더를 선택했습니다. 전송 대기 목록을 확인합니다.');
               flush().catch(report);
             }).build().setVisible(true);
         }, onerror: () => report(new Error('폴더 선택 화면 로드 실패')) });

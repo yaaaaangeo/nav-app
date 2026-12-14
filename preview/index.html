@@ -573,6 +573,7 @@ input,select{font-family:inherit;}
 <div id="settings-menu">
   <div class="mi hidden" id="mi-kakao-ext">🌐 외부 브라우저에서 열기</div>
   <div class="mi" id="mi-web-drive">☁️ Drive 연결 · 전송 재시도</div>
+  <div class="mi" id="mi-web-send-log">📤 현재 주행기록 보내기</div>
   <div class="mi" id="mi-download">📥 주행기록지 (엑셀)<span class="cnt" id="log-count"></span></div>
   <div class="mi" id="mi-clear">🗑️ 오늘 기록 삭제</div>
   <div class="mi" id="mi-traffic">🚦 교통밀도<span class="cnt" id="traffic-state">미측정</span></div>
@@ -823,7 +824,7 @@ input,select{font-family:inherit;}
 
 <script async src="https://accounts.google.com/gsi/client"></script>
 <script async src="https://apis.google.com/js/api.js"></script>
-<script src="./web-drive.js"></script>
+<script src="./web-drive.js?v=2"></script>
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -9606,8 +9607,17 @@ function bindEvents(){
 
   /* 설정 메뉴 */
   $('mi-web-drive').classList.toggle('hidden', APP_MODE);
+  $('mi-web-send-log').classList.toggle('hidden', APP_MODE);
   window.webDriveNotice = msg => toast(msg, 6000);
   $('mi-web-drive').onclick = () => { closeMenu(); try { WebDrive.connect(); } catch (e) { toast(e.message, 6000); } };
+  $('mi-web-send-log').onclick = () => {
+    closeMenu();
+    const id = 'manual-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    downloadTodayLog({ webQueueId: id }).catch(e => {
+      console.warn('Drive 기록 준비 실패:', e);
+      toast('기록 전송 준비에 실패했습니다. 기록은 기기에 남아 있습니다.', 6000);
+    });
+  };
   $('mi-download').onclick = () => { downloadTodayLog(); closeMenu(); };
   $('mi-clear').onclick = () => { closeMenu(); clearTodayLog(); };
   $('mi-traffic').onclick = cycleTrafficDensity;   // 연속으로 눌러 고를 수 있게 메뉴를 닫지 않는다
