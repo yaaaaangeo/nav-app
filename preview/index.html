@@ -574,6 +574,7 @@ input,select{font-family:inherit;}
   <div class="mi hidden" id="mi-kakao-ext">🌐 외부 브라우저에서 열기</div>
   <div class="mi" id="mi-web-drive">☁️ Drive 연결 · 전송 재시도</div>
   <div class="mi" id="mi-web-send-log">📤 현재 주행기록 보내기</div>
+  <div class="mi" id="mi-web-drive-status">🔎 Drive 전송 상태 확인</div>
   <div class="mi" id="mi-download">📥 주행기록지 (엑셀)<span class="cnt" id="log-count"></span></div>
   <div class="mi" id="mi-clear">🗑️ 오늘 기록 삭제</div>
   <div class="mi" id="mi-traffic">🚦 교통밀도<span class="cnt" id="traffic-state">미측정</span></div>
@@ -824,7 +825,7 @@ input,select{font-family:inherit;}
 
 <script async src="https://accounts.google.com/gsi/client"></script>
 <script async src="https://apis.google.com/js/api.js"></script>
-<script src="./web-drive.js?v=2"></script>
+<script src="./web-drive.js?v=3"></script>
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -9608,15 +9609,28 @@ function bindEvents(){
   /* 설정 메뉴 */
   $('mi-web-drive').classList.toggle('hidden', APP_MODE);
   $('mi-web-send-log').classList.toggle('hidden', APP_MODE);
+  $('mi-web-drive-status').classList.toggle('hidden', APP_MODE);
   window.webDriveNotice = msg => toast(msg, 6000);
   $('mi-web-drive').onclick = () => { closeMenu(); try { WebDrive.connect(); } catch (e) { toast(e.message, 6000); } };
   $('mi-web-send-log').onclick = () => {
     closeMenu();
+    if (typeof WebDrive === 'undefined') { alert('Drive 연결 기능을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'); return; }
+    toast('오늘 주행기록을 확인하고 있습니다.', 4000);
     const id = 'manual-' + Date.now() + '-' + Math.random().toString(36).slice(2);
     downloadTodayLog({ webQueueId: id }).catch(e => {
       console.warn('Drive 기록 준비 실패:', e);
       toast('기록 전송 준비에 실패했습니다. 기록은 기기에 남아 있습니다.', 6000);
     });
+  };
+  $('mi-web-drive-status').onclick = async () => {
+    closeMenu();
+    try {
+      const s = await WebDrive.status();
+      const n = await countTripEntriesByDate(todayKey());
+      alert('Drive 전송 상태\n\n폴더 선택: ' + (s.connected ? '완료' : '연결 필요') +
+        '\n오늘 GPS 기록: ' + n + '건\n전송 대기 파일: ' + s.queued + '개\n전송 중: ' + (s.running ? '예' : '아니요') +
+        '\n최근 상태: ' + s.lastResult);
+    } catch (e) { alert('전송 상태를 확인하지 못했습니다. 페이지를 새로고침해 주세요.'); }
   };
   $('mi-download').onclick = () => { downloadTodayLog(); closeMenu(); };
   $('mi-clear').onclick = () => { closeMenu(); clearTodayLog(); };

@@ -4,7 +4,7 @@
   const API_KEY = 'AIzaSyAintwtc7IFhuo_8BrjMqiHqGj2tAlHmsw';
   const APP_ID = '864428469037';
   const SCOPE = 'https://www.googleapis.com/auth/drive.file';
-  let token = '', expiresAt = 0, folder = '', running = false, queuedDuringFlush = false;
+  let token = '', expiresAt = 0, folder = '', running = false, queuedDuringFlush = false, lastResult = '아직 전송을 시도하지 않았습니다.';
 
   function database() {
     return new Promise((resolve, reject) => {
@@ -27,13 +27,16 @@
   }
   async function enqueue(id, name, mime, data) {
     await operation('readwrite', s => s.put({ id, name, mime, data }));
+    lastResult = '파일을 기기의 전송 대기열에 저장했습니다.';
     if (running) queuedDuringFlush = true;
     if (folder && token && Date.now() < expiresAt) flush().catch(report);
     else if (root.webDriveNotice) root.webDriveNotice('전송할 기록을 기기에 보관했습니다. 메뉴에서 Drive를 연결해 주세요.');
   }
   function report(error) {
     console.warn('Drive 전송 대기:', error);
-    if (root.webDriveNotice) root.webDriveNotice('Drive 전송이 완료되지 않았어요. 기록은 기기에 남아 있습니다. 메뉴에서 다시 연결해 주세요.');
+    const code = String(error && error.message || '').match(/Drive HTTP \d{3}/);
+    lastResult = '전송 실패' + (code ? ' (' + code[0] + ')' : '') + '. 기록은 기기에 남아 있습니다.';
+    if (root.webDriveNotice) root.webDriveNotice(lastResult + ' 메뉴에서 전송 상태를 확인해 주세요.');
   }
   async function request(url, options) {
     const res = await fetch(url, { ...options, headers: { ...(options && options.headers), Authorization: 'Bearer ' + token } });
@@ -50,7 +53,7 @@
       '\r\n--' + boundary + '\r\nContent-Type: ' + item.mime + '\r\n\r\n', item.data, '\r\n--' + boundary + '--\r\n'], { type: 'multipart/related; boundary=' + boundary });
     await request('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', { method: 'POST', body });
   }
-  async function flush() {
+  async function flush(silentEmpty) {
     if (running || !folder || !token || Date.now() >= expiresAt) return;
     running = true;
     let succeeded = false;
@@ -66,15 +69,15 @@
           count++;
         }
       }
-      if (root.webDriveNotice) root.webDriveNotice(count
-        ? 'Drive로 ' + count + '개 파일을 전송했습니다.'
-        : '폴더를 선택했습니다. 전송 대기 중인 파일은 없습니다.');
+      if (count) lastResult = 'Drive로 ' + count + '개 파일을 전송했습니다.';
+      else if (!silentEmpty) lastResult = '폴더를 선택했습니다. 전송 대기 중인 파일은 없습니다.';
+      if (root.webDriveNotice && (count || !silentEmpty)) root.webDriveNotice(lastResult);
       succeeded = true;
     } finally {
       running = false;
       if (succeeded && queuedDuringFlush) {
         queuedDuringFlush = false;
-        flush().catch(report);
+        flush(true).catch(report);
       }
     }
   }
@@ -101,5 +104,9 @@
       }, error_callback: e => report(new Error(e.type || '로그인 취소')) });
     client.requestAccessToken({ prompt: '' });
   }
-  root.WebDrive = { connect, enqueue, flush };
+  async function status() {
+    const items = await operation('readonly', s => s.getAll());
+    return { queued: items.length, connected: !!folder && !!token && Date.now() < expiresAt, running, lastResult };
+  }
+  root.WebDrive = { connect, enqueue, flush, status };
 })(window);
