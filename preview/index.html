@@ -825,7 +825,7 @@ input,select{font-family:inherit;}
 
 <script async src="https://accounts.google.com/gsi/client"></script>
 <script async src="https://apis.google.com/js/api.js"></script>
-<script src="./web-drive.js?v=3"></script>
+<script src="./web-drive.js?v=4"></script>
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -4860,7 +4860,7 @@ async function downloadTodayLog(options){
   const aoa = [infoRow, [], headers].concat(rows);
 
   // 입장 뒤 미리 받아 두지만, 아직이면 여기서 기다린다 (못 받으면 CSV 로)
-  if (typeof XLSX === 'undefined') await Promise.race([loadXlsx(), new Promise(r => setTimeout(r, XLSX_LOAD_TIMEOUT_MS))]);
+  if (typeof XLSX === 'undefined' && !(options && options.webNoWait)) await Promise.race([loadXlsx(), new Promise(r => setTimeout(r, XLSX_LOAD_TIMEOUT_MS))]);
   if (typeof XLSX !== 'undefined'){
     try {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -9615,10 +9615,12 @@ function bindEvents(){
   $('mi-web-send-log').onclick = () => {
     closeMenu();
     if (typeof WebDrive === 'undefined') { alert('Drive 연결 기능을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'); return; }
+    WebDrive.setStatus('주행기록 보내기 버튼을 눌렀습니다. GPS 기록을 읽는 중입니다.');
     toast('오늘 주행기록을 확인하고 있습니다.', 4000);
     const id = 'manual-' + Date.now() + '-' + Math.random().toString(36).slice(2);
-    downloadTodayLog({ webQueueId: id }).catch(e => {
+    downloadTodayLog({ webQueueId: id, webNoWait: true }).catch(e => {
       console.warn('Drive 기록 준비 실패:', e);
+      WebDrive.setStatus('파일을 만드는 중 오류가 발생했습니다. GPS 원본은 기기에 남아 있습니다.');
       toast('기록 전송 준비에 실패했습니다. 기록은 기기에 남아 있습니다.', 6000);
     });
   };

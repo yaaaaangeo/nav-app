@@ -108,5 +108,6 @@
     const items = await operation('readonly', s => s.getAll());
     return { queued: items.length, connected: !!folder && !!token && Date.now() < expiresAt, running, lastResult };
   }
-  root.WebDrive = { connect, enqueue, flush, status };
+  function setStatus(message) { lastResult = message; }
+  root.WebDrive = { connect, enqueue, flush, status, setStatus };
 })(window);
