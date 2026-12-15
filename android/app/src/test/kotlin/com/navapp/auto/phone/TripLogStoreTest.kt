@@ -19,6 +19,14 @@ class TripLogStoreTest {
 
     private fun ids(json: String) = JSONArray(json).let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("_id") } }
 
+    @Test fun `선택한 기록만 삭제하고 내보내기 이후 기록은 남긴다`() {
+        val f = File(tmp.root, "log.jsonl")
+        val store = TripLogStore(f)
+        store.append(row("002")); store.append(row("003")); store.append(row("001"))
+        assertEquals(2, store.deleteIds(setOf("002", "003")))
+        assertEquals(listOf("001"), ids(TripLogStore(f).allJson()))
+    }
+
     @Test fun `붙이고 읽기 — _id 순서, 내용 그대로`() {
         val s = TripLogStore(File(tmp.root, "log.jsonl"))
         s.append(row("1760100000002_b", "14:00:02"))

@@ -271,6 +271,10 @@ class WebActivity : Activity() {
         @JavascriptInterface fun logAll(): String = runCatching { AppState.tripLog.allJson() }.getOrDefault("[]")
         @JavascriptInterface fun logCount(): Int = runCatching { AppState.tripLog.count() }.getOrDefault(0)
         @JavascriptInterface fun logDeleteUpTo(upTo: String): Int = runCatching { AppState.tripLog.deleteUpTo(upTo) }.getOrDefault(0)
+        @JavascriptInterface fun logDeleteIds(json: String): Int = runCatching {
+            val arr = org.json.JSONArray(json)
+            AppState.tripLog.deleteIds((0 until arr.length()).map { arr.getString(it) }.toSet())
+        }.getOrDefault(-1)
         @JavascriptInterface fun logClear() { runCatching { AppState.tripLog.clear() } }
 
         // 이 앱은 save 의 tripLog 표시로 주행기록을 알아본다 — 웹이 이걸 보고 '3호차_20261027_삼성동.xlsx' 같은 새 이름을 쓴다.
@@ -359,11 +363,13 @@ class WebActivity : Activity() {
         val bytes = android.util.Base64.decode(d.optString("base64"), android.util.Base64.DEFAULT)
         // 주행기록: 웹이 tripLog 로 알려 준다 (새 이름). '주행기록_' 이름은 예전 웹앱과 맞추려고 남긴다
         val drive = d.optBoolean("tripLog") || name.startsWith("주행기록_") || test
-        val r = FileSaver.save(this, name, mime, bytes)
+        val r = FileSaver.save(this, name, mime, bytes, unique = drive)
         Log.i(TAG, "저장: $name ${bytes.size}B → ${r ?: "실패"} (차량 버튼=$fromCar)")
         if (r == null) Toast.makeText(this, "파일을 저장하지 못했습니다", Toast.LENGTH_LONG).show()
         else {
             Toast.makeText(this, "다운로드 폴더에 저장했습니다: $name", Toast.LENGTH_LONG).show()
+            val confirmExportId = d.optString("confirmExportId")
+            if (drive && confirmExportId.isNotEmpty()) call("onTripLogSaved", JSONObject().put("exportId", confirmExportId))
             // 주행기록은 드라이브로 올라가므로 공유 창을 띄우지 않는다 (공유 창이 덮고 있으면 구글 허용 결과도 늦게 온다)
             if (!fromCar && !drive) FileSaver.share(this, r, mime, name)
         }

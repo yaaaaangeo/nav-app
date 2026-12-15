@@ -301,7 +301,7 @@ test('바꾼 시간으로 교대 이름이 지난 교대와 같아져도 끝난 
   assert.strictEqual(app.store()['강남-e'].until, kst('2026-10-27T20:00'));
   app.setShiftHours(21, 23);   // 20시 이후 21~23시가 다시 '2026-10-27-day'
   app.at('2026-10-27T21:30');
-  assert.strictEqual(app.trailShiftKST(new Date()), '2026-10-27-day');
+  assert.strictEqual(app.trailShiftKST(new Date(kst('2026-10-27T21:30'))), '2026-10-27-day');
   app.restoreSectorTrail();
   assert.strictEqual(app.pts.length, 0, '아침 주간 궤적이 밤 21시 주간으로 넘어오지 않는다');
 });
@@ -403,7 +403,7 @@ test('카톡 안에서 내려받기를 누르면 막힌 다운로드 대신 안�
   const k = makeKakao();
   k.downloadBlob('x', 'a.json', 'application/json');
   assert.deepStrictEqual(k.calls.notice, ['download']);
-  assert.match(extractFunction('downloadTodayLog'), /^function downloadTodayLog\(\)\{\s*if \(IN_KAKAO\)\{ showKakaoNotice\(KAKAO_REASON\.download\); return; \}/);
+  assert.match(extractFunction('downloadTodayLog'), /^function downloadTodayLog\(options\)\{\s*if \(IN_KAKAO\)\{ showKakaoNotice\(KAKAO_REASON\.download\); return; \}/);
 });
 
 test('안내 문구 — 외부 브라우저로 열어도 카톡 안 기록은 옮겨지지 않는다고 분명히 적는다', () => {

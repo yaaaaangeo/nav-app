@@ -38,6 +38,7 @@ function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 
   const app = { posts: [], store: { log: native ? [] : rows }, alerts: 0, native: native ? rows.map(r => JSON.stringify(r)) : null, named, loc, scKey };
   const src = `
     const APP_MODE = true;
+    const pendingTripExports = new Map();
     const NAV_APP = __app.native ? {
       post(){},
       logAppend(j){ __app.native.push(j); return true; },
@@ -74,13 +75,23 @@ function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 
 
 const row = (id, date, time) => ({ _id: id, type: 'gps', date, time, pos: '37.5, 127.0' });
 
+test('자동 전달은 GPS 기록을 초기화하지 않고 업로드한다', async () => {
+  const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01')]);
+  await app.api.downloadTodayLog({ preserve: true });
+  const [, data] = app.posts[0];
+  assert.equal(data.tripLog, true);
+  assert.equal(data.resetUpTo, '');
+  assert.equal(app.store.log.length, 1);
+});
+
 test('앱 안: 엑셀은 날짜와 무관하게 마지막 초기화 이후 기록 전부, 기록 순서대로', async () => {
   const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01'), row('1760099990001_a', '2026-10-09', '23:59:50')]);
   await app.api.downloadTodayLog();
   const [type, d] = app.posts[0];
   assert.strictEqual(type, 'save');
   assert.match(d.name, /^주행기록_2026-10-10_\d{4}\.xlsx$/);   // 시각이 붙어 드라이브에서 덮어쓰지 않는다
-  assert.strictEqual(d.resetUpTo, '1760100000002_b');           // 마지막 행까지 초기화
+  assert.strictEqual(d.resetUpTo, '');                          // 승인 전에는 자동 초기화하지 않는다
+  assert.ok(d.confirmExportId);
   assert.strictEqual(d.vehicle, '토레스 2호차');                  // 드라이브 폴더 = 입장한 차량
   const dataRows = app.aoa.slice(3);
   assert.deepStrictEqual([...dataRows.map(r => r[1])], ['2026-10-09', '2026-10-10']);
@@ -106,7 +117,7 @@ test('Android 저장소가 있으면 IndexedDB 대신 거기에 쌓고 읽는다
   assert.strictEqual(app.store.log.length, 0);                    // IndexedDB(대체 경로)에는 안 들어간다
   await app.api.downloadTodayLog();
   const d = app.posts[0][1];
-  assert.strictEqual(d.resetUpTo, '1760100000300_c');
+  assert.strictEqual(d.resetUpTo, '');
   assert.deepStrictEqual([...app.aoa.slice(3).map(r => r[2])], ['23:59:50', '00:00:01', '00:00:03']);
 });
 
@@ -123,7 +134,7 @@ test('새 이름을 아는 APK: 3호차_YYYYMMDD_주행내용.xlsx + tripLog 표
   assert.strictEqual(type, 'save');
   assert.match(d.name, /^2호차_\d{8}_강남ㄹ\.xlsx$/);
   assert.strictEqual(d.tripLog, true);
-  assert.strictEqual(d.resetUpTo, '1760100000002_b');
+  assert.strictEqual(d.resetUpTo, '');
   assert.strictEqual(d.vehicle, '토레스 2호차');
 });
 

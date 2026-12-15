@@ -47,6 +47,9 @@ android {
 }
 
 dependencies {
+    debugImplementation("com.kakaomobility.knsdk:knsdk_ui:1.12.7")
+    debugImplementation("androidx.constraintlayout:constraintlayout:2.2.1")
+    debugImplementation("androidx.appcompat:appcompat:1.7.1")
     implementation(libs.car.app)
     implementation(libs.car.app.projected)   // Android Auto 전용 기능
     implementation(libs.maplibre)            // 차량 화면 배경지도 (브이월드 타일)

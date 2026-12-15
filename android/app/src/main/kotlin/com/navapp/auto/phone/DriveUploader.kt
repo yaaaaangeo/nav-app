@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.widget.Toast
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
@@ -29,11 +30,21 @@ object DriveUploader {
     private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
     private class Job(val name: String, val mime: String, val bytes: ByteArray, val vehicle: String, val done: (Boolean, String) -> Unit)
     private var pending: Job? = null
+    private val queue = java.util.ArrayDeque<Pair<Activity, Job>>()
+    private var busy = false
 
     /** 올린다. 결과는 메인 스레드에서 done(성공, 사람이 읽을 문구) */
     fun upload(a: Activity, name: String, mime: String, bytes: ByteArray, vehicle: String, done: (Boolean, String) -> Unit) {
         val job = Job(name, mime, bytes, vehicle, done)
         Log.i(TAG, "업로드 요청: $name ${bytes.size}B 차량=$vehicle")
+        queue.addLast(a to job)
+        next()
+    }
+
+    private fun next() {
+        if (busy || queue.isEmpty()) return
+        busy = true
+        val (a, job) = queue.removeFirst()
         val req = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(SCOPE)))
             .apply { if (BuildConfig.DRIVE_ACCOUNT.isNotBlank()) setAccount(Account(BuildConfig.DRIVE_ACCOUNT, "com.google")) }
@@ -47,20 +58,20 @@ object DriveUploader {
                     pending = job
                     try {
                         a.startIntentSenderForResult(r.pendingIntent!!.intentSender, REQ_AUTH, null, 0, 0, 0, null)
-                        done(false, "휴대폰에서 구글 드라이브 허용을 눌러 주세요")
+                        Toast.makeText(a, "휴대폰에서 구글 드라이브 허용을 눌러 주세요", Toast.LENGTH_LONG).show()
                     } catch (e: Exception) {
                         pending = null
-                        done(false, "구글 허용 창을 열지 못했습니다")
+                        finish(job, false, "구글 허용 창을 열지 못했습니다")
                     }
                 } else if (token != null) {
                     run(job, token)
                 } else {
-                    done(false, "구글 권한을 받지 못했습니다")
+                    finish(job, false, "구글 권한을 받지 못했습니다")
                 }
             }
             .addOnFailureListener { e ->
                 Log.w(TAG, "권한 요청 실패", e)
-                done(false, "구글 연결 실패 — 계정(${BuildConfig.DRIVE_ACCOUNT})이 휴대폰에 있는지, 구글 클라우드 설정을 확인하세요")
+                finish(job, false, "구글 연결 실패 — 계정(${BuildConfig.DRIVE_ACCOUNT})이 휴대폰에 있는지, 구글 클라우드 설정을 확인하세요")
             }
     }
 
@@ -71,12 +82,12 @@ object DriveUploader {
         pending = null
         try {
             val r = Identity.getAuthorizationClient(a).getAuthorizationResultFromIntent(data)
-            val token = r.accessToken ?: return job.done(false, "구글 드라이브 허용이 취소됐습니다")
+            val token = r.accessToken ?: return finish(job, false, "구글 드라이브 허용이 취소됐습니다")
             run(job, token)
         } catch (e: Exception) {
             // UNREGISTERED_ON_API_CONSOLE: 구글 클라우드에 이 앱(패키지·SHA-1)의 Android OAuth 클라이언트가 없다
             Log.w(TAG, "구글 허용 실패", e)
-            job.done(false, "구글 드라이브 허용 실패 — 기록은 그대로 있습니다 (${(e as? com.google.android.gms.common.api.ApiException)?.statusCode ?: e.javaClass.simpleName})")
+            finish(job, false, "구글 드라이브 허용 실패 — 기록은 그대로 있습니다 (${(e as? com.google.android.gms.common.api.ApiException)?.statusCode ?: e.javaClass.simpleName})")
         }
     }
 
@@ -90,8 +101,12 @@ object DriveUploader {
                 Log.w(TAG, "업로드 실패", e)
                 false to "드라이브 업로드 실패 — 기록은 그대로 있습니다 (${e.message?.take(80)})"
             }
-            main.post { job.done(result.first, result.second) }
+            main.post { finish(job, result.first, result.second) }
         }
+    }
+
+    private fun finish(job: Job, ok: Boolean, message: String) {
+        try { job.done(ok, message) } finally { busy = false; next() }
     }
 
     private fun kb(n: Int) = if (n >= 1024 * 1024) "%.1fMB".format(n / 1048576.0) else "${(n + 1023) / 1024}KB"

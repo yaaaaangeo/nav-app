@@ -71,6 +71,8 @@ function makeApp(opts = {}){
     function renderLogCount(){}
     async function addTripEntry(e){ __app.entries.push(e); }
     async function getTripEntriesByDate(){ return __app.stored || __app.entries; }
+    async function getAllTripEntries(){ return __app.stored || __app.entries; }
+    async function confirmAndDeleteExportedTrip(){}
     async function fetchWeather(){ return '맑음'; }
     function classifyRoadType(){ return '일반'; }
     function getTimeOfDay(){ return '주간'; }
@@ -381,20 +383,15 @@ test('내보내기: 기존 10개 열·순서는 그대로, 뒤에 7개 열. 옛 
   aoa.slice(3).forEach(r => assert.strictEqual(r.length, 17));
 });
 
-test('내보내기: CSV 로 내려받아도 XLSX 와 같은 표', async () => {
+test('엑셀 기능을 불러오지 못하면 CSV로 대체하지 않고 기록을 보존한다', async () => {
   const x = makeApp();
   x.stored = oldAndNewRows();
   await x.api.download();
   const c = makeApp({ noXlsx: true });
   c.stored = oldAndNewRows();
-  await c.api.download();
-  const csv = c.downloads[0].text.replace(/^﻿/, '');
-  const expected = plain(x.sheets[0]).map(r => r.map(v => {
-    const s = String(v == null ? '' : v);
-    return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
-  }).join(',')).join('\r\n');
-  assert.strictEqual(csv, expected);
-  assert.match(c.downloads[0].name, /\.csv$/);
+  await assert.rejects(c.api.download(), /엑셀 기능을 불러오지 못했습니다/);
+  assert.strictEqual(c.downloads.length, 0);
+  assert.strictEqual(c.stored.length, oldAndNewRows().length);
   assert.strictEqual(c.xlsxTried, true, '엑셀 라이브러리가 아직 없으면 내보낼 때 한 번 받아 본다');
   assert.notStrictEqual(x.xlsxTried, true, '이미 받아 둔 경우 다시 받지 않는다');
 });

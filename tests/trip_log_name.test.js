@@ -118,11 +118,11 @@ test('확정 경로(📌) — 그림 기호는 파일 이름에서 뺀다', () =
   assert.strictEqual(n.safeFileNamePart('정왕2,3동'), '정왕2,3동', '한글·숫자·쉼표는 그대로');
 });
 
-test('배선 — 엑셀·CSV·빈 기록 알림 모두 같은 이름 규칙, 앱에는 tripLog 표시', () => {
+test('배선 — 엑셀과 빈 기록 알림은 같은 이름 규칙, 앱에는 tripLog 표시', () => {
   const dl = extractFunction('downloadTodayLog');
   assert.match(dl, /XLSX\.writeFile\(wb, tripLogFileName\('xlsx'\)\)/);
   assert.match(dl, /appSave\(tripLogFileName\('xlsx'\),[\s\S]*tripLog: true \}\)/);
-  assert.match(dl, /const csvName = tripLogFileName\('csv'\)/);
+  assert.doesNotMatch(dl, /tripLogFileName\('csv'\)/);
   assert.match(dl, /empty: true, name: tripLogFileName\('xlsx'\)/);
   assert.doesNotMatch(dl, /'주행기록_' \+/);
   assert.match(HTML, /const APP_NAMED_TRIP_LOG = APP_MODE && typeof NAV_APP\.namedTripLog === 'function';/);

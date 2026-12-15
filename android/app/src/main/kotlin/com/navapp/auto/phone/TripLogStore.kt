@@ -57,6 +57,15 @@ class TripLogStore(private val file: File) {
         return removed
     }
 
+    /** 내보내기 순간의 행만 삭제한다. 저장 도중 추가된 행은 남긴다. */
+    @Synchronized fun deleteIds(ids: Set<String>): Int {
+        load()
+        val keep = rows.filter { it.id !in ids }
+        val removed = rows.size - keep.size
+        if (removed != 0) rewrite(keep)
+        return removed
+    }
+
     @Synchronized fun clear() { load(); rewrite(emptyList()) }
 
     private fun rewrite(keep: List<Row>) {

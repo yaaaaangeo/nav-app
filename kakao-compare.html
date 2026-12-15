@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>카카오 모의주행 기록 시험</title>
+<style>body{font:16px system-ui;max-width:1000px;margin:32px auto;padding:0 16px;background:#f6f8fc;color:#172033}section{background:white;padding:18px;margin:14px 0;border-radius:12px}button,select{font:inherit;padding:8px;margin:3px}button{cursor:pointer}button:disabled{opacity:.5}table{border-collapse:collapse;width:100%}td,th{padding:7px;border-bottom:1px solid #ddd;text-align:left}#logwrap{max-height:320px;overflow:auto}small{color:#48566c}</style></head><body>
+<h1>카카오 모의주행 기록 시험</h1>
+<section><label>구간 <select id="route"></select></label> <button id="request">카카오 경로 받기</button>
+<p id="status">구간을 불러오는 중입니다.</p><p>이 화면에서 요청한 횟수: <strong id="calls">0</strong>회 <small>(성공·실패 포함, 새로고침하면 초기화)</small></p>
+<small>경로 받기를 누를 때만 카카오를 호출합니다. 교통정보는 경로 요청 시점 기준이며, 자동 갱신되지 않습니다.</small></section>
+<section><label>기록 간격 <select id="interval"><option value="1">1초</option><option value="2">2초</option><option value="5">5초</option><option value="10">10초</option></select></label>
+<label>재생 속도 <select id="rate"><option value="1">실시간</option><option value="10">10배속</option></select></label>
+<button id="start" disabled>모의주행 시작</button><button id="stop" disabled>일시정지</button><button id="download" disabled>시험 기록 CSV 저장</button>
+<p id="current">경로를 먼저 받아 주세요.</p><small>가상 속도 40km/h. 실제 GPS 및 기존 주행기록에는 저장하지 않습니다. 추천 차선과 차량 대수는 확인되지 않아 빈 값으로 기록합니다.</small></section>
+<section><h2>시험 기록 <span id="count">0</span>건</h2><div id="logwrap"><table><thead><tr><th>시각</th><th>진행거리</th><th>다음 안내</th><th>안내까지</th><th>도로</th><th>교통 상태 코드 / 속도</th></tr></thead><tbody id="log"></tbody></table></div></section>
+<section><h2>카카오 경로 응답</h2><div id="result">경로를 기다리는 중</div></section>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let catalog={},path=null,timer=null,rows=[],calls=0,progress=0,lastTick=0,routeTime='',activeRouteId='',saved=true;
+function distance(a,b){const r=Math.PI/180,dy=(b[0]-a[0])*r,dx=(b[1]-a[1])*r,h=Math.sin(dy/2)**2+Math.cos(a[0]*r)*Math.cos(b[0]*r)*Math.sin(dx/2)**2;return 12742000*Math.asin(Math.min(1,Math.sqrt(h)))}
+function parseRoute(result){
+ const coords=[],cum=[],segments=[],guides=[];
+ for(const section of result.sections||[]){
+  for(const road of section.roads||[]){
+   const xy=road.vertexes||[],start=coords.length?cum[cum.length-1]:0;
+   for(let i=0;i+1<xy.length;i+=2){const p=[Number(xy[i+1]),Number(xy[i])];if(!p.every(Number.isFinite))continue;if(coords.length&&distance(coords[coords.length-1],p)<.1)continue;cum.push(coords.length?cum[cum.length-1]+distance(coords[coords.length-1],p):0);coords.push(p)}
+   if(coords.length)segments.push({start,end:cum[cum.length-1],name:road.name||'',state:road.traffic_state,speed:road.traffic_speed});
+  }
+  for(const g of section.guides||[])guides.push({lat:Number(g.y),lon:Number(g.x),text:g.guidance||'',type:g.type,at:0});
+ }
+ let minIndex=0;
+ for(const g of guides){let best=Infinity,idx=minIndex;for(let i=minIndex;i<coords.length;i++){let d=distance([g.lat,g.lon],coords[i]);if(d<best){best=d;idx=i}}g.at=cum[idx]||0;minIndex=idx}
+ return {coords,cum,segments,guides,total:cum[cum.length-1]||0};
+}
+function position(m){let i=1;while(i<path.cum.length-1&&path.cum[i]<m)i++;const a=path.coords[i-1],b=path.coords[i],len=path.cum[i]-path.cum[i-1],t=len?Math.max(0,Math.min(1,(m-path.cum[i-1])/len)):0;return [a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]}
+function pause(){clearInterval(timer);timer=null;$('start').disabled=!path||progress>=path.total;$('stop').disabled=true;$('interval').disabled=false;$('rate').disabled=false}
+function sample(){
+ if(!path)return;let now=Date.now();if(lastTick)progress=Math.min(path.total,progress+(now-lastTick)/1000*40/3.6*Number($('rate').value));lastTick=now;
+ let pos=position(progress),guide=path.guides.find(g=>g.at>=progress-15&&g.type!==100),road=path.segments.find(s=>progress>=s.start&&progress<=s.end);
+ let r={recorded_at:new Date(now).toISOString(),mode:'SIMULATED',provider:'KAKAO',route_id:activeRouteId,requested_at:routeTime,simulation_speed_kmh:40,playback_multiplier:Number($('rate').value),latitude:pos[0].toFixed(6),longitude:pos[1].toFixed(6),progress_m:Math.round(progress),next_guidance:guide?.text||'',guide_type:guide?.type??'',distance_to_guide_m:guide?Math.max(0,Math.round(guide.at-progress)):'',road_name:road?.name||'',traffic_state_code:road?.state??'',traffic_speed_kmh:road?.speed??'',recommended_lane:'',vehicle_count:''};
+ rows.push(r);saved=false;$('count').textContent=rows.length;$('download').disabled=false;$('current').textContent=(r.next_guidance||'안내 없음')+(r.distance_to_guide_m!==''?' · '+r.distance_to_guide_m+'m 앞':'')+' / '+(r.road_name||'도로명 없음');
+ let tr=document.createElement('tr');tr.innerHTML='<td>'+esc(new Date(now).toLocaleTimeString('ko-KR'))+'</td><td>'+r.progress_m+'m</td><td>'+esc(r.next_guidance)+'</td><td>'+esc(r.distance_to_guide_m)+'</td><td>'+esc(r.road_name)+'</td><td>'+esc(r.traffic_state_code)+' / '+esc(r.traffic_speed_kmh)+'</td>';$('log').prepend(tr);
+ if(progress>=path.total){pause();$('current').textContent='모의주행 완료. CSV를 저장할 수 있습니다.'}
+}
+async function loadRoute(){
+ if(timer){$('status').textContent='모의주행을 일시정지한 뒤 경로를 다시 요청해 주세요.';return}
+ if(rows.length&&!saved&&!confirm('저장하지 않은 시험 기록이 지워집니다. 새 경로를 요청할까요?'))return;
+ const entry=catalog[$('route').value];if(!entry)return;
+ const c=entry.coords,a=c[0],b=c[c.length-1];$('request').disabled=true;$('status').textContent='카카오 경로 요청 중…';calls++;$('calls').textContent=calls;
+ try{const q=new URLSearchParams({origin:a[1]+','+a[0],destination:b[1]+','+b[0]}),res=await fetch('/api/route?'+q),data=await res.json();if(!res.ok)throw Error(data.error||'HTTP '+res.status);const r=data.routes?.[0];if(!r||r.result_code!==0)throw Error(r?.result_msg||'경로 응답 없음');const next=parseRoute(r);if(next.coords.length<2||!next.total)throw Error('경로 좌표가 없습니다.');
+ path=next;progress=0;lastTick=0;rows=[];saved=true;activeRouteId=$('route').value;routeTime=new Date().toISOString();$('log').replaceChildren();$('count').textContent='0';$('download').disabled=true;$('start').disabled=false;
+ $('status').textContent='경로 '+(r.summary.distance/1000).toFixed(2)+'km / 예상 '+Math.round(r.summary.duration/60)+'분 / 안내 '+path.guides.length+'개. 새 경로의 기록을 시작할 수 있습니다.';
+ $('result').innerHTML='<p>도로 구간 '+path.segments.length+'개 · 회전 안내 '+path.guides.length+'개</p><table><tr><th>안내</th><th>카카오 코드</th></tr>'+path.guides.map(g=>'<tr><td>'+esc(g.text)+'</td><td>'+esc(g.type)+'</td></tr>').join('')+'</table>';
+ }catch(e){$('status').textContent='요청 실패: '+e.message}finally{$('request').disabled=false}
+}
+$('request').onclick=loadRoute;
+$('start').onclick=()=>{if(!path||timer)return;$('interval').disabled=true;$('rate').disabled=true;$('start').disabled=true;$('stop').disabled=false;lastTick=0;sample();if(progress<path.total)timer=setInterval(sample,Number($('interval').value)*1000)};
+$('stop').onclick=()=>{pause();lastTick=0;$('current').textContent='일시정지됨. 다시 시작하거나 CSV를 저장하세요.'};
+$('download').onclick=()=>{if(!rows.length)return;let fields=Object.keys(rows[0]),q=v=>'"'+String(v??'').replace(/"/g,'""')+'"',csv='\ufeff'+fields.join(',')+'\r\n'+rows.map(r=>fields.map(k=>q(r[k])).join(',')).join('\r\n');let url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='시험_카카오_모의주행_'+new Date().toISOString().replace(/[:.]/g,'-')+'.csv';a.click();saved=true;setTimeout(()=>URL.revokeObjectURL(url),1000)};
+window.addEventListener('beforeunload',e=>{if(rows.length&&!saved){e.preventDefault();e.returnValue=''}});
+fetch('/routes').then(r=>{if(!r.ok)throw Error();return r.json()}).then(data=>{catalog=data.fixedRoutes||{};for(const [id,r] of Object.entries(catalog)){if(!Array.isArray(r.coords)||r.coords.length<2)continue;let o=document.createElement('option');o.value=id;o.textContent=id;$('route').appendChild(o)}$('status').textContent='구간을 선택하고 카카오 경로를 받아 주세요.'}).catch(()=>$('status').textContent='구간 파일을 읽지 못했습니다.');
+</script></body></html>

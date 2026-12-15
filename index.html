@@ -25,7 +25,7 @@
    │     따옴표 안에 발급받은 키를 붙여넣으세요.                │
    │     비워두면 앱 첫 화면에서 키를 직접 입력받습니다.        │
    └──────────────────────────────────────────────────────────┘ */
-var DEFAULT_APPKEY = 'V2ZBpvQJzZ9DPdRuHNdsW8FRQQwJoNcTaVZzpzYe';
+var DEFAULT_APPKEY = '';
 
 (function(){
   try{
@@ -572,8 +572,11 @@ input,select{font-family:inherit;}
 <!-- ══════════ 설정 메뉴 ══════════ -->
 <div id="settings-menu">
   <div class="mi hidden" id="mi-kakao-ext">🌐 외부 브라우저에서 열기</div>
+  <div class="mi" id="mi-simulation">🧪 모의주행 기록 시험</div>
+  <div class="mi" id="mi-web-drive">☁️ Drive 연결 · 전송 재시도</div>
+  <div class="mi" id="mi-web-send-log">📤 현재 주행기록 보내기</div>
+  <div class="mi" id="mi-web-drive-status">🔎 Drive 전송 상태 확인</div>
   <div class="mi" id="mi-download">📥 주행기록지 (엑셀)<span class="cnt" id="log-count"></span></div>
-  <div class="mi" id="mi-clear">🗑️ 오늘 기록 삭제</div>
   <div class="mi" id="mi-traffic">🚦 교통밀도<span class="cnt" id="traffic-state">미측정</span></div>
   <div class="mi" id="mi-wakelock">💡 화면 꺼짐 방지<span class="cnt" id="wakelock-state">—</span></div>
   <div class="mdiv"></div>
@@ -820,6 +823,9 @@ input,select{font-family:inherit;}
   </div>
 </div>
 
+<script async src="https://accounts.google.com/gsi/client"></script>
+<script async src="https://apis.google.com/js/api.js"></script>
+<script src="./web-drive.js"></script>
 <script>
 'use strict';
 /* ══════════════════════════════════════════════════════════════
@@ -1582,6 +1588,7 @@ function textToBase64(text){
   return btoa(bin);
 }
 
+const pendingTripExports = new Map();
 if (APP_MODE){
   window.NavAppBridge = {
     /** 앱이 받은 휴대폰 GPS 측위 */
@@ -1627,6 +1634,12 @@ if (APP_MODE){
     onRoutePackageFile(json){
       const d = JSON.parse(json);
       receiveRoutePackageText(d.text, d.name);
+    },
+    async onTripLogSaved(json){
+      const d=JSON.parse(json), ids=pendingTripExports.get(d.exportId);
+      if(!ids)return;
+      pendingTripExports.delete(d.exportId);
+      await confirmAndDeleteExportedTrip(ids);
     },
     /** 주행기록 엑셀이 드라이브에 올라갔다 — 올린 기록까지 지우고 새로 쌓는다 (올리는 사이 기록된 행은 남긴다) */
     async onUploaded(json){
@@ -4050,6 +4063,36 @@ async function getAllTripEntries(){
   }
 }
 
+// Delete exactly the exported snapshot; GPS entries added while saving remain.
+async function deleteExportedTripEntries(ids){
+  const chosen=new Set(ids.filter(Boolean).map(String));
+  if(!chosen.size)return;
+  const app=appLogStore();
+  if(app){
+    if(typeof app.logDeleteIds!=='function')throw new Error('이 Android 앱 버전은 선택한 기록만 안전하게 지울 수 없습니다. 앱을 업데이트해 주세요.');
+    const removed=app.logDeleteIds(JSON.stringify([...chosen]));
+    if(removed<0)throw new Error('앱 저장소에서 기록을 삭제하지 못했습니다.');
+    return;
+  }
+  let db;
+  try { db=await openTripDB(); } catch (_) {
+    lsSet(K.log,(lsGet(K.log,[])||[]).filter(r=>!chosen.has(String(r._id))));
+    if((lsGet(K.log,[])||[]).some(r=>chosen.has(String(r._id))))throw new Error('브라우저 저장소를 변경하지 못했습니다.');
+    return;
+  }
+  await new Promise((resolve,reject)=>{
+    const tx=db.transaction(TRIP_STORE,'readwrite'),store=tx.objectStore(TRIP_STORE);
+    chosen.forEach(id=>store.delete(id));
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('삭제가 취소되었습니다.'));
+  });
+}
+
+async function confirmAndDeleteExportedTrip(ids){
+  if(!confirm('엑셀 파일이 정상 저장된 것을 확인하셨나요?\n\n이번에 내보낸 기록을 지우고 새로 기록할까요?\n취소하면 기존 기록에 계속 이어서 저장합니다.'))return;
+  try{await deleteExportedTripEntries(ids);renderLogCount();toast('내보낸 기록을 삭제했습니다. 새 기록은 계속 저장됩니다.');}
+  catch(err){alert('기록을 삭제하지 못했습니다. 기존 기록은 그대로 남아 있습니다. ('+(err&&err.message||err)+')');}
+}
+
 async function countAllTripEntries(){
   const app = appLogStore();
   if (app) return app.logCount();
@@ -4701,7 +4744,7 @@ async function logGpsSnapshot(){
        Ver.2가 구간 단위 기록을 폐기하고 주기 기록으로 바꿨다.)
    ══════════════════════════════════════════════════════════════ */
 function renderLogCount(){
-  (APP_MODE ? countAllTripEntries() : countTripEntriesByDate(todayKey())).then(n => {
+  countAllTripEntries().then(n => {
     $('log-count').textContent = n ? n + '건' : '';
   }).catch(() => {});
 }
@@ -4811,18 +4854,23 @@ function tripLogFilePrefix(now = new Date()){
   return APP_MODE && !APP_NAMED_TRIP_LOG ? '주행기록_' : tripLogFileStem(now);
 }
 
-async function downloadTodayLog(){
+async function downloadTodayLog(options){
   if (IN_KAKAO){ showKakaoNotice(KAKAO_REASON.download); return; }   // 엑셀(XLSX.writeFile)도 blob 다운로드라 막힌다
+  const exportVehicle = options && options.webVehicle || vehicle;
   const today = todayKey();
   // 앱: 마지막으로 드라이브에 올린(초기화한) 뒤의 기록 전부 — 자정을 넘겨도 이어진다
-  const rows0 = APP_MODE
+  let rows0 = (APP_MODE || !(options && options.webQueueId))
     ? (await getAllTripEntries()).sort((a, b) => String(a._id).localeCompare(String(b._id)))
     : (await getTripEntriesByDate(today))
         .sort((a, b) => String(a.time || '').localeCompare(String(b.time || '')));
+  if (!APP_MODE && options && options.webQueueId && options.driveDate && options.driveDate !== today) {
+    rows0 = (await getTripEntriesByDate(options.driveDate)).concat(rows0)
+      .sort((a, b) => (String(a.date || '') + String(a.time || '')).localeCompare(String(b.date || '') + String(b.time || '')));
+  }
 
   if (!rows0.length){
     if (APP_MODE){ appPost('save', { empty: true, name: tripLogFileName('xlsx') }); return; }
-    alert('오늘 기록된 주행 데이터가 아직 없습니다.\n' +
+    alert('저장된 주행 데이터가 아직 없습니다.\n' +
           '(로그인 후 1초마다 자동으로 GPS 위치가 기록됩니다)\n\n' +
           '기록이 안 됐다면 위치(GPS) 권한이 거부되어 있거나,\n' +
           'file://로 직접 연 상태(https 주소로 접속해야 함)일 수 있습니다.');
@@ -4830,7 +4878,7 @@ async function downloadTodayLog(){
   }
 
   const loginTime = sessionStorage.getItem('nav3-login-time') || '';
-  const infoRow = ['차량', vehicle, '입장시각', loginTime];   // 사람 이름은 남기지 않는다 (Route Viewer 는 A1 '차량'·B1 값만 읽는다)
+  const infoRow = ['차량', exportVehicle, '입장시각', loginTime];   // 사람 이름은 남기지 않는다 (Route Viewer 는 A1 '차량'·B1 값만 읽는다)
   const headers = ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','교통밀도','차량속도(km/h)']
     .concat(GNSS_LOG_HEADERS);
 
@@ -4849,8 +4897,14 @@ async function downloadTodayLog(){
 
   const aoa = [infoRow, [], headers].concat(rows);
 
-  // 입장 뒤 미리 받아 두지만, 아직이면 여기서 기다린다 (못 받으면 CSV 로)
-  if (typeof XLSX === 'undefined') await Promise.race([loadXlsx(), new Promise(r => setTimeout(r, XLSX_LOAD_TIMEOUT_MS))]);
+  // 엑셀 기능이 아직 없으면 기다리고, 실패해도 다른 형식으로 바꾸지 않는다.
+  if (typeof XLSX === 'undefined') {
+    if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
+      WebDrive.setStatus('엑셀 파일을 준비하고 있습니다. 최대 20초 기다려 주세요.');
+      toast('엑셀 파일을 준비하고 있습니다. 최대 20초 기다려 주세요.', 20000);
+    }
+    await Promise.race([loadXlsx(), new Promise(r => setTimeout(r, XLSX_LOAD_TIMEOUT_MS))]);
+  }
   if (typeof XLSX !== 'undefined'){
     try {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -4861,46 +4915,29 @@ async function downloadTodayLog(){
       XLSX.utils.book_append_sheet(wb, ws, '주행기록');
       if (APP_MODE){
         // tripLog: 이름과 상관없이 주행기록이라고 앱에 알린다 — 드라이브 업로드·초기화 대상
+        const manual=!(options&&options.preserve);
+        const exportId=manual ? 'trip-'+Date.now()+'-'+Math.random().toString(36).slice(2) : '';
+        if(manual)pendingTripExports.set(exportId,rows0.map(r=>String(r._id)));
         appSave(tripLogFileName('xlsx'),
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }),
-                { resetUpTo: String(rows0[rows0.length - 1]._id), vehicle: vehicle, tripLog: true });
+                { resetUpTo: '', confirmExportId: exportId, vehicle: vehicle, tripLog: true });
+        return;
+      }
+      if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
+        await WebDrive.enqueue(options.webQueueId + '-gps', tripLogFileName('xlsx'), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })]), exportVehicle);
         return;
       }
       XLSX.writeFile(wb, tripLogFileName('xlsx'));
+      await confirmAndDeleteExportedTrip(rows0.map(r=>String(r._id)));
       return;
-    } catch (e){ console.warn('.xlsx 실패 → CSV로 대체:', e); }
+    } catch (e){
+      console.warn('엑셀 파일 생성 또는 저장 실패:', e);
+      throw new Error('엑셀 파일을 만들거나 저장하지 못했습니다. 기록은 기기에 남아 있습니다.');
+    }
   }
-
-  const csv = aoa.map(r => r.map(c => {
-    const v = String(c == null ? '' : c);
-    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
-  }).join(',')).join('\r\n');
-  const csvName = tripLogFileName('csv');
-  // 앱: CSV 도 주행기록으로 드라이브에 올린다 (기록 초기화는 엑셀일 때만 — 예전과 같다)
-  if (APP_MODE){ appSave(csvName, 'text/csv;charset=utf-8', textToBase64('\uFEFF' + csv), { tripLog: true }); return; }
-  downloadBlob('\uFEFF' + csv, csvName, 'text/csv;charset=utf-8');
-}
-
-async function clearTodayLog(){
-  const app = appLogStore();
-  if (app){
-    // 앱 안에서는 날짜가 아니라 '마지막 업로드 이후'로 쌓으므로 남은 기록 전부를 지운다
-    const n = app.logCount();
-    if (!n){ toast('남은 기록이 없습니다'); return; }
-    if (!confirm('드라이브에 올리지 않은 기록 ' + n + '건을 모두 삭제할까요?')) return;
-    app.logClear();
-    renderLogCount();
-    toast('기록을 삭제했습니다');
-    return;
-  }
-  const today = todayKey();
-  const cnt = (await getTripEntriesByDate(today)).length;
-  if (!cnt){ toast('오늘 기록이 없습니다'); return; }
-  if (!confirm('오늘(' + today + ') 기록 ' + cnt + '건을 모두 삭제할까요?')) return;
-  await deleteTripEntriesByDate(today);
-  renderLogCount();
-  toast('오늘 기록을 삭제했습니다');
+  if (typeof xlsxLoading !== 'undefined') xlsxLoading = null;
+  throw new Error('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인한 후 다시 시도해 주세요. 기록은 기기에 남아 있습니다.');
 }
 
 function downloadBlob(text, filename, type){
@@ -9131,10 +9168,29 @@ function drFinalize(endReason, opts){
   lsSet(K.driveResults, kept.slice(0, DR_KEEP_RESULTS));
   lsRemove(K.driveSession);
   exportDriveResult(r);
+  if (!APP_MODE && typeof WebDrive !== 'undefined' && (endReason === 'completed' || endReason === 'manual_stop')) {
+    Promise.resolve().then(async () => {
+      await WebDrive.enqueue(r.resultId + '-result', driveResultFileName(r), 'application/json', new Blob([JSON.stringify(r)]), r.vehicle);
+      await downloadTodayLog({ webQueueId: r.resultId, driveDate: r.driveDate, webVehicle: r.vehicle });
+    }).catch(e => {
+      console.warn('Drive outbox error:', e);
+      const message = e && e.message || '전송 준비에 실패했습니다. 주행 기록은 기기에 남아 있습니다.';
+      WebDrive.setStatus(message); window.webDriveNotice(message);
+    });
+  }
+  // 주행이 끝나면 GPS 원본도 전달한다. 업로드 성공 후에도 자동 전송에서는
+  // 휴대폰 기록을 보존한다 — 실패하거나 중복 전송해도 Route Viewer 가 중복을 제거한다.
+  if (APP_MODE && (endReason === 'completed' || endReason === 'manual_stop')) {
+    Promise.resolve().then(() => downloadTodayLog({ preserve: true })).catch(e => {
+      console.warn('주행 기록 자동 전달 실패:', e);
+      toast('주행 기록 자동 전달에 실패했습니다. 기록은 남아 있어요. 메뉴에서 다시 올려 주세요.', 6000);
+    });
+  }
   const done = r.legs.filter(l => l.status === 'completed' && l.kind === 'collect').length;
   const total = r.legs.filter(l => l.kind === 'collect').length;
   toast('🎯 주행 결과를 저장했습니다 — 방문 ' + done + '/' + total + ' 완료 (' + ({ completed: '완료', manual_stop: '수동 종료', interrupted: '중단', app_restart: '재시작' }[endReason] || endReason) + ')' +
-        ' · 주행기록 엑셀도 올려야 Route Viewer 가 GPS 로 검증합니다', 6000);
+        ((endReason === 'completed' || endReason === 'manual_stop') && (APP_MODE || typeof WebDrive !== 'undefined')
+          ? ' · 주행 기록도 전달 준비를 시작합니다' : ' · 주행기록 엑셀도 올려야 Route Viewer 가 GPS 로 검증합니다'), 6000);
   return r;
 }
 
@@ -9574,8 +9630,37 @@ function bindEvents(){
   setPanelFolded(!!lsGet(K.panelFolded, false));
 
   /* 설정 메뉴 */
-  $('mi-download').onclick = () => { downloadTodayLog(); closeMenu(); };
-  $('mi-clear').onclick = () => { closeMenu(); clearTodayLog(); };
+  $('mi-web-drive').classList.toggle('hidden', APP_MODE);
+  $('mi-web-send-log').classList.toggle('hidden', APP_MODE);
+  $('mi-web-drive-status').classList.toggle('hidden', APP_MODE);
+  window.webDriveNotice = msg => toast(msg, 6000);
+  $('mi-web-drive').onclick = () => { closeMenu(); try { WebDrive.connect(vehicle); } catch (e) { toast(e.message, 6000); } };
+  $('mi-web-send-log').onclick = () => {
+    closeMenu();
+    if (typeof WebDrive === 'undefined') { alert('Drive 연결 기능을 불러오지 못했습니다. 페이지를 새로고침해 주세요.'); return; }
+    WebDrive.setStatus('주행기록 보내기 버튼을 눌렀습니다. GPS 기록을 읽는 중입니다.');
+    toast('오늘 주행기록을 확인하고 있습니다.', 4000);
+    const id = 'manual-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+    downloadTodayLog({ webQueueId: id }).catch(e => {
+      console.warn('Drive 기록 준비 실패:', e);
+      WebDrive.setStatus(e && e.message || '파일을 만들지 못했습니다. 기록은 기기에 남아 있습니다.');
+      toast(e && e.message || '파일을 만들지 못했습니다. 기록은 기기에 남아 있습니다.', 7000);
+    });
+  };
+  $('mi-web-drive-status').onclick = async () => {
+    closeMenu();
+    try {
+      const s = await WebDrive.status(vehicle);
+      const n = await countTripEntriesByDate(todayKey());
+      alert('Drive 전송 상태\n\n폴더 선택: ' + (s.connected ? '완료' : '연결 필요') +
+        '\n오늘 GPS 기록: ' + n + '건\n이 차량의 전송 대기 파일: ' + s.queued + '개' +
+        (s.blockedCsv ? '\n전송하지 않은 이전 CSV: ' + s.blockedCsv + '개 (주행기록을 다시 보내 주세요)' : '') +
+        (s.unassigned ? '\n차량 정보 없는 이전 대기 파일: ' + s.unassigned + '개 (자동 전송하지 않음)' : '') +
+        '\n전송 중: ' + (s.running ? '예' : '아니요') +
+        '\n최근 상태: ' + s.lastResult);
+    } catch (e) { alert('전송 상태를 확인하지 못했습니다. 페이지를 새로고침해 주세요.'); }
+  };
+  $('mi-download').onclick = () => { closeMenu(); downloadTodayLog().catch(e => alert(e && e.message || '엑셀 파일을 만들지 못했습니다.')); };
   $('mi-traffic').onclick = cycleTrafficDensity;   // 연속으로 눌러 고를 수 있게 메뉴를 닫지 않는다
   $('mi-wakelock').onclick = async () => {
     if (wakeLock){ releaseWakeLock(); }
@@ -9643,6 +9728,7 @@ function bindEvents(){
   $('edit-leg-del').onclick = deleteCurrentLeg;
   $('edit-cancel').onclick = () => exitEditMode(false);
   $('edit-save').onclick   = saveRouteEdit;
+  $('mi-simulation').onclick = () => { closeMenu(); window.open('./simulation.html?v=2', '_blank', 'noopener'); };
   $('mi-appkey').onclick = () => { closeMenu(); showSetup(); };
   $('mi-logout').onclick = () => { if (confirm('로그아웃할까요?')) logout(); };
 

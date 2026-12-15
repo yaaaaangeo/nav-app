@@ -51,7 +51,7 @@ test('차량만 고르면 입장 버튼이 켜지고, 세션에는 차량만 남
 });
 
 test('주행기록 엑셀·앱 연결에 사람 이름을 넣지 않는다', () => {
-  assert.match(extractFunction('downloadTodayLog'), /const infoRow = \['차량', vehicle, '입장시각', loginTime\]/);
+  assert.match(extractFunction('downloadTodayLog'), /const infoRow = \['차량', exportVehicle, '입장시각', loginTime\]/);
   assert.match(extractFunction('enterApp'), /appPost\('ready', \{ vehicle: vehicle, appVer: APP_VER, playing: isPlaying, voice: ttsOn \}\)/);
   assert.doesNotMatch(extractFunction('enterApp'), /\buser\b/);
 });

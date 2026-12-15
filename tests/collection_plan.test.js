@@ -76,7 +76,7 @@ function makePhone(opts){
   opts = opts || {};
   const storage = opts.storage || new Map();
   const clock = opts.clock || { t: START };
-  const posts = [], toasts = [], fetches = [], alerts = [], downloads = [];
+  const posts = [], toasts = [], fetches = [], alerts = [], downloads = [], logUploads = [];
   // 가짜 시계 — new Date()·Date.now() 가 clock.t 를 쓴다 (결과 파일이 매번 같게)
   const RealDate = Date;
   function FakeDate(...a){ return a.length ? new RealDate(...a) : new RealDate(clock.t); }
@@ -96,7 +96,7 @@ function makePhone(opts){
     let CP_STATE = null, cpImportPreview = null, DR_SESSION = null, drLastSaveAt = 0;
     let loc = '강남', scKey = 'a', legs = [], legIdx = 0, isPlaying = false;
     let progressM = 0, routeGeoM = 0, activeRouteLegId = null;
-    const APP_MODE = false, APP_NAMED_TRIP_LOG = false;
+    const APP_MODE = __appMode, APP_NAMED_TRIP_LOG = false;
     const doneSet = new Set();
     function nearestIndex(){} nearestIndex.lastDistance = 5;
     function appPost(type, payload){ __posts.push([type, payload]); }
@@ -105,6 +105,7 @@ function makePhone(opts){
     function renderRoutePackageBadge(){} function renderRouteManager(){} function renderChips(){}
     function openRouteManager(keep){ managerOpened++; if (keep !== true) routeImportPreview = null; }
     function downloadBlob(text, name){ __downloads.push({ name, text }); }
+    async function downloadTodayLog(options){ __logUploads.push(options); }
     function loadScenario(l, k){ loc = l; scKey = k; legs = (SCENARIOS[l][k] || {}).legs || []; legIdx = 0; }
     async function fetch(url, init){
       __fetches.push({ url, body: String(init && init.body || '') });
@@ -138,14 +139,14 @@ function makePhone(opts){
       doneSet, SCENARIOS,
     };
   `;
-  const ctx = { __st: storage, __posts: posts, __toasts: toasts, __fetches: fetches, __alerts: alerts, __downloads: downloads,
+  const ctx = { __st: storage, __posts: posts, __toasts: toasts, __fetches: fetches, __alerts: alerts, __downloads: downloads, __appMode: !!opts.appMode, __logUploads: logUploads,
     __sc: JSON.parse(JSON.stringify(opts.scenarios || baseScenarios())), __tmap: opts.tmap || roadTmap(),
     Math, Number, Array, isFinite, String, Object, Set, Map, JSON, Date: FakeDate, URLSearchParams, URL, Promise, Uint32Array,
     crypto: { getRandomValues: a => { for (let i = 0; i < a.length; i++) a[i] = 987654321 + i; return a; } },
     console: { warn(){} } };
   vm.createContext(ctx);
   vm.runInContext(src, ctx);
-  return Object.assign(ctx.api, { storage, posts, toasts, fetches, alerts, downloads, clock });
+  return Object.assign(ctx.api, { storage, posts, toasts, fetches, alerts, downloads, clock, logUploads });
 }
 
 function baseScenarios(){
@@ -504,6 +505,15 @@ test('수동 종료 — 마친 구간·하던 구간·안 한 구간이 구분�
   assert.ok(r.summary.jumps >= 1, '구간 끝에서 멀리 튄 측위는 점프로 센다');
   assert.ok(r.events.some(e => e.type === 'off_route') && r.events.some(e => e.type === 'pause'));
   checkResultShape(r, p);
+});
+
+test('Android 주행 종료는 GPS 기록을 보존하며 자동 전달한다', async () => {
+  const { p } = await lockedPhone({ appMode: true });
+  drive(p, { stopAfter: 1 });
+  p.drFinalize('manual_stop');
+  await Promise.resolve();
+  assert.equal(p.logUploads.length, 1);
+  assert.equal(p.logUploads[0].preserve, true);
 });
 
 test('앱이 죽었다가 다시 열림 — 오래됐으면 "중단"(마지막 heartbeat 시각), 최근이면 이어서, 확정 경로가 없으면 "재시작"', async () => {

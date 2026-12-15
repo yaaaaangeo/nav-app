@@ -20,7 +20,7 @@ object FileSaver {
     private const val FOLDER = "수집경로"
 
     /** 저장한 파일의 Uri, 실패하면 null */
-    fun save(a: Activity, name: String, mime: String, bytes: ByteArray): Uri? = try {
+    fun save(a: Activity, name: String, mime: String, bytes: ByteArray, unique: Boolean = false): Uri? = try {
         val safe = name.replace(Regex("[\\\\/:*?\"<>|]"), "_")
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
@@ -35,7 +35,13 @@ object FileSaver {
         } else {
             // Android 9 이하: 앱 전용 다운로드 폴더 (권한 없이 쓸 수 있는 곳)
             val dir = File(a.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), FOLDER).apply { mkdirs() }
-            val f = File(dir, safe)
+            var f = File(dir, safe)
+            if (unique) {
+                val stem = safe.substringBeforeLast('.', safe)
+                val ext = if (safe.contains('.')) "." + safe.substringAfterLast('.') else ""
+                var n = 2
+                while (f.exists()) { f = File(dir, "$stem ($n)$ext"); n++ }
+            }
             f.writeBytes(bytes)
             Uri.fromFile(f)
         }
