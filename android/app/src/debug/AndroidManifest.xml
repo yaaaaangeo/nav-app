@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application android:networkSecurityConfig="@xml/network_security_config">
-        <activity android:name=".phone.KakaoSdkTestActivity" android:exported="true" />
+        <activity android:name=".phone.WebActivity" android:theme="@style/WebAppCompatTheme" tools:replace="android:theme" />
+        <activity android:name=".phone.KakaoSdkTestActivity" android:exported="false"
+            android:label="&#xCE74;&#xCE74;&#xC624; &#xC548;&#xB0B4;" android:theme="@style/KakaoTestTheme" />
     </application>
 </manifest>

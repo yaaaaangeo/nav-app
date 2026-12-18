@@ -5,6 +5,23 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"/>
 <meta name="app-version" content="2026-09-18-tmap-vector-v3.1.0"/>
 <meta name="theme-color" content="#0f111a"/>
+<script>
+/* 화면 테마 — 첫 화면부터 맞는 색으로 칠한다 (깜빡임 방지). 바꾸기·앱 연동은 본문의 applyTheme().
+   'nav-theme' = auto(기본, 태블릿 다크 모드 설정을 따름) · light · dark */
+(function(){
+  try {
+    var p = localStorage.getItem('nav-theme'), dark;
+    if (p === 'light') dark = false;
+    else if (p === 'dark') dark = true;
+    else {
+      var app = window.NavApp;
+      dark = app && typeof app.systemDark === 'function' ? !!app.systemDark()
+           : !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+    }
+    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  } catch (e) {}
+})();
+</script>
 <meta name="mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-capable" content="yes"/>
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
@@ -64,6 +81,24 @@ var DEFAULT_APPKEY = '';
   --line:#272b3b; --txt:#e7e9f2; --sub:#9aa0b8; --dim:#6b7186;
   --accent:#3b82f6; --accent2:#60a5fa; --ok:#10b981; --warn:#f59e0b; --danger:#ef4444;
   --hdr:#0f111a; --shadow:0 8px 28px rgba(0,0,0,.45);
+  /* 색을 직접 적던 곳 — 테마마다 바뀐다 */
+  --glass:rgba(15,17,26,.94); --glass2:rgba(15,17,26,.96); --glass3:rgba(15,17,26,.92); --menu-bg:rgba(25,28,40,.97);
+  --mapbg:#0d1017; --scroll:#333a4d; --login-glow:#182136; --btn-dis:#2c3346;
+  --cur-a:#1b2333; --cur-b:#161a26; --cur-line:#2c3a56;
+  --t-amber:#fbbf24; --t-amber2:#fde68a; --t-green:#34d399; --t-green2:#4ade80; --t-violet:#c4b5fd; --t-violet2:#a78bfa; --t-red:#f87171;
+  color-scheme:dark;
+}
+/* 라이트 테마 — 설정 메뉴 🌓 화면 테마 (자동은 태블릿의 다크 모드 설정을 따른다) */
+:root[data-theme="light"]{
+  --bg:#f3f5f9; --panel:#ffffff; --card:#f0f2f7; --card2:#e6e9f1;
+  --line:#d4d9e4; --txt:#141824; --sub:#4b5368; --dim:#7a8196;
+  --accent:#2563eb; --accent2:#1d4ed8; --ok:#059669; --warn:#d97706; --danger:#dc2626;
+  --hdr:#ffffff; --shadow:0 8px 28px rgba(15,23,42,.16);
+  --glass:rgba(255,255,255,.94); --glass2:rgba(255,255,255,.96); --glass3:rgba(255,255,255,.92); --menu-bg:rgba(255,255,255,.98);
+  --mapbg:#e8ecf2; --scroll:#c3c9d6; --login-glow:#dce7fb; --btn-dis:#d4d9e4;
+  --cur-a:#eaf1ff; --cur-b:#f5f8fd; --cur-line:#c5d5f2;
+  --t-amber:#b45309; --t-amber2:#92400e; --t-green:#047857; --t-green2:#15803d; --t-violet:#6d28d9; --t-violet2:#7c3aed; --t-red:#b91c1c;
+  color-scheme:light;
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
 html,body{margin:0;padding:0;height:100%;overflow:hidden;}
@@ -79,7 +114,7 @@ body{
 button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit;}
 input,select{font-family:inherit;}
 ::-webkit-scrollbar{width:6px;height:6px;}
-::-webkit-scrollbar-thumb{background:#333a4d;border-radius:3px;}
+::-webkit-scrollbar-thumb{background:var(--scroll);border-radius:3px;}
 ::-webkit-scrollbar-track{background:transparent;}
 
 /* ─────────── 공통 ─────────── */
@@ -93,7 +128,7 @@ input,select{font-family:inherit;}
 #setup-screen,#login-screen{
   position:fixed;inset:0;z-index:900;
   display:flex;align-items:center;justify-content:center;padding:20px;
-  background:radial-gradient(1200px 600px at 50% -10%,#182136 0%,var(--bg) 60%);
+  background:radial-gradient(1200px 600px at 50% -10%,var(--login-glow) 0%,var(--bg) 60%);
   overflow-y:auto;
 }
 .auth-box{
@@ -111,6 +146,7 @@ input,select{font-family:inherit;}
 .auth-section{margin-top:18px;}
 .auth-label{font-size:12px;font-weight:700;color:var(--sub);margin-bottom:7px;}
 #vehicle-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+.vehicle-group{grid-column:1 / -1;font-size:12px;font-weight:700;color:var(--sub);margin-top:4px;}
 .vehicle-btn{
   padding:11px 6px;border-radius:11px;background:var(--card);border:1px solid var(--line);
   color:var(--txt);font-size:13px;font-weight:600;transition:.14s;
@@ -125,7 +161,7 @@ input,select{font-family:inherit;}
   width:100%;margin-top:18px;padding:13px;border-radius:12px;
   background:var(--accent);color:#fff;font-size:15px;font-weight:800;transition:.14s;
 }
-.auth-submit:disabled{background:#2c3346;color:var(--dim);cursor:not-allowed;}
+.auth-submit:disabled{background:var(--btn-dis);color:var(--dim);cursor:not-allowed;}
 .auth-err{color:var(--danger);font-size:12px;text-align:center;min-height:16px;margin-top:9px;}
 .auth-help{font-size:11px;color:var(--dim);line-height:1.6;margin-top:12px;}
 .auth-help a{color:var(--accent2);}
@@ -145,9 +181,9 @@ input,select{font-family:inherit;}
   font-size:11px;font-weight:700;color:var(--sub);white-space:nowrap;
 }
 #gps-badge{border-color:transparent;}
-#gps-badge.good{background:rgba(16,185,129,.15);color:#34d399;}
-#gps-badge.mid{background:rgba(245,158,11,.15);color:#fbbf24;}
-#gps-badge.bad{background:rgba(239,68,68,.15);color:#f87171;animation:blink 1.4s infinite;}
+#gps-badge.good{background:rgba(16,185,129,.15);color:var(--t-green);}
+#gps-badge.mid{background:rgba(245,158,11,.15);color:var(--t-amber);}
+#gps-badge.bad{background:rgba(239,68,68,.15);color:var(--t-red);animation:blink 1.4s infinite;}
 #gps-badge.none{background:rgba(107,113,134,.16);color:var(--dim);animation:blink 1.4s infinite;}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.42}}
 .hdr-icon{
@@ -163,7 +199,7 @@ input,select{font-family:inherit;}
 #app{height:100%;display:flex;flex-direction:column;}
 #main{flex:1;display:flex;min-height:0;}
 #map-wrap{
-  position:relative;flex:1;min-height:0;background:#0d1017;
+  position:relative;flex:1;min-height:0;background:var(--mapbg);
   overflow:hidden;isolation:isolate;clip-path:inset(0);
 }
 #map_div{position:absolute;inset:0;}
@@ -183,7 +219,7 @@ input,select{font-family:inherit;}
 /* ─────────── 지도 오버레이 ─────────── */
 #turn-overlay{
   position:absolute;top:10px;left:10px;right:10px;z-index:400;
-  background:rgba(15,17,26,.94);backdrop-filter:blur(9px);
+  background:var(--glass);backdrop-filter:blur(9px);
   border:1px solid var(--line);border-radius:14px;padding:11px 13px;
   display:none;align-items:center;gap:12px;box-shadow:var(--shadow);
 }
@@ -194,19 +230,19 @@ input,select{font-family:inherit;}
 #turn-dist small{font-size:12px;font-weight:600;color:var(--sub);margin-left:3px;}
 #turn-text{font-size:13px;font-weight:700;color:var(--accent2);margin-top:2px;}
 #turn-road{font-size:11px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-#turn-then{display:none;font-size:12px;font-weight:800;color:#fbbf24;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+#turn-then{display:none;font-size:12px;font-weight:800;color:var(--t-amber);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 #turn-then.on{display:block;}
 /* 다음 구간 예고 — 평소엔 숨어 있고, 구간 종료 200m 전에만 뜬다.
    지도에 그려지는 미리보기 선과 같은 보라색으로 묶어 같은 것임을 알린다. */
 #turn-next{
   display:none;margin-top:6px;padding-top:6px;border-top:1px dashed rgba(167,139,250,.5);
-  font-size:12px;font-weight:700;color:#c4b5fd;
+  font-size:12px;font-weight:700;color:var(--t-violet);
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 #turn-next.on{display:block;}
 #turn-next b{
   display:inline-block;margin-right:6px;padding:1px 6px;border-radius:6px;
-  background:rgba(167,139,250,.18);color:#a78bfa;font-size:10px;font-weight:800;
+  background:rgba(167,139,250,.18);color:var(--t-violet2);font-size:10px;font-weight:800;
   vertical-align:1px;
 }
 
@@ -218,14 +254,16 @@ input,select{font-family:inherit;}
   direction:rtl;max-height:calc(100% - 118px);
 }
 #map-tools > *{direction:ltr;}
+/* 카카오 안내가 지도 칸을 쓰는 동안 웹 지도 도구·회전 안내는 숨긴다 (카카오 화면이 직접 보여 준다) */
+body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !important;}
 .map-btn{
-  width:40px;height:40px;border-radius:11px;background:rgba(15,17,26,.94);
+  width:40px;height:40px;border-radius:11px;background:var(--glass);
   border:1px solid var(--line);display:flex;align-items:center;justify-content:center;
   font-size:16px;box-shadow:var(--shadow);
 }
 .map-btn.on{background:rgba(59,130,246,.24);border-color:var(--accent);}
 /* 전체화면 버튼은 선 아이콘이라 반투명 배경이면 밝은 지도에 묻힌다 — 켜져도 배경은 어둡게, 테두리·아이콘만 파랗게 */
-#btn-fullscreen.on{background:rgba(15,17,26,.94);color:var(--accent2);}
+#btn-fullscreen.on{background:var(--glass);color:var(--accent2);}
 
 /* Tmapv3 — 지도 회전은 SDK bearing으로 한다 (예전 CSS 회전 #map_div.heading-up 은 쓰지 않는다).
    🧭 버튼 안의 나침반 바늘은 지도 북쪽을 가리키도록 -bearing 만큼 돈다. */
@@ -238,7 +276,7 @@ input,select{font-family:inherit;}
 
 #edit-bar{
   position:absolute;top:10px;left:10px;right:10px;z-index:500;display:none;
-  flex-direction:column;gap:7px;background:rgba(15,17,26,.96);backdrop-filter:blur(9px);
+  flex-direction:column;gap:7px;background:var(--glass2);backdrop-filter:blur(9px);
   border:1px solid var(--warn);border-radius:13px;padding:10px 11px;box-shadow:var(--shadow);
 }
 #edit-bar.on{display:flex;}
@@ -248,7 +286,7 @@ input,select{font-family:inherit;}
   padding:7px 10px;border-radius:9px;background:var(--card2);border:1px solid var(--line);
   font-size:12px;font-weight:700;color:var(--txt);white-space:nowrap;
 }
-.ebtn.on{background:rgba(245,158,11,.24);border-color:var(--warn);color:#fbbf24;}
+.ebtn.on{background:rgba(245,158,11,.24);border-color:var(--warn);color:var(--t-amber);}
 .ebtn.save{background:var(--accent);border-color:var(--accent);color:#fff;}
 .ebtn.ghost{color:var(--sub);}
 .ename-tag{font-size:11px;}
@@ -261,7 +299,7 @@ input,select{font-family:inherit;}
 #edit-warn{
   display:none;align-items:center;gap:8px;flex-wrap:wrap;
   background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.45);
-  border-radius:9px;padding:7px 9px;font-size:11px;line-height:1.45;color:#fbbf24;
+  border-radius:9px;padding:7px 9px;font-size:11px;line-height:1.45;color:var(--t-amber);
 }
 #edit-warn.on{display:flex;}
 #edit-warn span{flex:1;min-width:180px;}
@@ -270,7 +308,7 @@ input,select{font-family:inherit;}
 /* ─────────── 시나리오 전체 구간 보기 ─────────── */
 #overview-bar{
   position:absolute;top:10px;left:10px;right:10px;z-index:500;display:none;
-  flex-direction:column;gap:7px;background:rgba(15,17,26,.96);backdrop-filter:blur(9px);
+  flex-direction:column;gap:7px;background:var(--glass2);backdrop-filter:blur(9px);
   border:1px solid var(--accent);border-radius:13px;padding:10px 11px;box-shadow:var(--shadow);
   max-height:46%;
 }
@@ -287,7 +325,7 @@ input,select{font-family:inherit;}
 
 #trail-legend{
   position:absolute;left:10px;bottom:52px;z-index:400;display:none;
-  align-items:center;gap:6px 10px;background:rgba(15,17,26,.94);border:1px solid var(--line);
+  align-items:center;gap:6px 10px;background:var(--glass);border:1px solid var(--line);
   border-radius:9px;padding:6px 10px;font-size:11px;font-weight:700;box-shadow:var(--shadow);
   flex-wrap:wrap;max-width:calc(100% - 80px);   /* 오전·오후·둘 다·미주행 — 좁은 화면에서는 두 줄로 */
 }
@@ -299,7 +337,7 @@ input,select{font-family:inherit;}
 
 #sector-hint{
   position:absolute;left:10px;bottom:12px;z-index:400;display:none;
-  background:rgba(15,17,26,.92);border:1px solid var(--line);border-radius:9px;
+  background:var(--glass3);border:1px solid var(--line);border-radius:9px;
   padding:6px 10px;font-size:11px;font-weight:600;color:var(--sub);box-shadow:var(--shadow);
 }
 #sector-hint.on{display:block;}
@@ -342,7 +380,7 @@ input,select{font-family:inherit;}
 }
 .chip.on{background:rgba(59,130,246,.18);border-color:var(--accent);color:var(--accent2);}
 
-#cur-card{background:linear-gradient(160deg,#1b2333,#161a26);border:1px solid #2c3a56;}
+#cur-card{background:linear-gradient(160deg,var(--cur-a),var(--cur-b));border:1px solid var(--cur-line);}
 #cur-idx{font-size:11px;font-weight:800;color:var(--accent2);letter-spacing:.05em;}
 #cur-route{display:flex;align-items:center;gap:7px;margin-top:6px;font-size:15px;font-weight:800;letter-spacing:-.02em;}
 #cur-route span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:44%;}
@@ -355,7 +393,7 @@ input,select{font-family:inherit;}
 #controls{display:grid;grid-template-columns:1fr 1fr 1fr;gap:7px;margin-top:9px;}
 .ctl{padding:11px 4px;border-radius:11px;background:var(--card2);border:1px solid var(--line);font-size:13px;font-weight:700;}
 .ctl.primary{background:var(--accent);border-color:var(--accent);color:#fff;}
-.ctl.ok{background:rgba(16,185,129,.18);border-color:var(--ok);color:#34d399;}
+.ctl.ok{background:rgba(16,185,129,.18);border-color:var(--ok);color:var(--t-green);}
 .ctl:disabled{opacity:.4;cursor:not-allowed;}
 
 /* ─────────── 목록 ─────────── */
@@ -445,7 +483,7 @@ input,select{font-family:inherit;}
   display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:var(--sub);
 }
 .leg.cur .leg-n{background:var(--accent);color:#fff;}
-.leg.done .leg-n{background:rgba(16,185,129,.2);color:#34d399;}
+.leg.done .leg-n{background:rgba(16,185,129,.2);color:var(--t-green);}
 .leg-b{flex:1;min-width:0;}
 .leg-t{font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .leg-s{font-size:10px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -490,7 +528,7 @@ input,select{font-family:inherit;}
 .rp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;}
 .rp-sec{font-size:12px;font-weight:800;color:var(--accent2);margin-top:14px;}
 .rp-sum{margin-top:8px;border:1px solid var(--line);border-radius:10px;padding:10px;}
-.rp-code{font:800 22px/1.1 ui-monospace,monospace;letter-spacing:.08em;color:#c4b5fd;text-align:center;}
+.rp-code{font:800 22px/1.1 ui-monospace,monospace;letter-spacing:.08em;color:var(--t-violet);text-align:center;}
 .rp-title{font-size:12px;font-weight:700;text-align:center;margin:4px 0 8px;color:var(--sub);}
 .rp-grid{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:11px;}
 .rp-grid span{color:var(--sub);}
@@ -501,9 +539,9 @@ input,select{font-family:inherit;}
 .rp-sub{color:var(--sub);}
 .rp-btns{display:flex;gap:4px;}
 .rp-btns .ctl{padding:4px 8px;font-size:11px;}
-.rp-warn{color:#fbbf24;font-weight:700;}
-.rp-ok{color:#4ade80;font-weight:700;}
-#pkg-badge{cursor:pointer;color:#c4b5fd;}
+.rp-warn{color:var(--t-amber);font-weight:700;}
+.rp-ok{color:var(--t-green2);font-weight:700;}
+#pkg-badge{cursor:pointer;color:var(--t-violet);}
 .modal-desc{font-size:11px;color:var(--sub);line-height:1.6;margin-top:8px;}
 .modal-row{display:flex;align-items:center;gap:10px;margin-top:14px;}
 .modal-row label{flex:0 0 62px;font-size:12px;font-weight:700;color:var(--sub);}
@@ -511,12 +549,12 @@ input,select{font-family:inherit;}
 .modal-row .modal-unit{flex:0 0 auto;font-size:12px;font-weight:700;color:var(--sub);}
 .modal-actions{display:flex;gap:8px;margin-top:16px;}
 .modal-actions .ctl{flex:1;}
-.kakao-warn{color:#fbbf24;}
-.kakao-warn b{color:#fde68a;}
+.kakao-warn{color:var(--t-amber);}
+.kakao-warn b{color:var(--t-amber2);}
 
 #toast{
   position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);
-  z-index:950;background:rgba(25,28,40,.97);border:1px solid var(--line);border-radius:11px;
+  z-index:950;background:var(--menu-bg);border:1px solid var(--line);border-radius:11px;
   padding:11px 17px;font-size:13px;font-weight:600;box-shadow:var(--shadow);
   opacity:0;pointer-events:none;transition:.22s;max-width:88vw;text-align:center;
 }
@@ -579,6 +617,7 @@ input,select{font-family:inherit;}
   <div class="mi" id="mi-download">📥 주행기록지 (엑셀)<span class="cnt" id="log-count"></span></div>
   <div class="mi" id="mi-traffic">🚦 교통밀도<span class="cnt" id="traffic-state">미측정</span></div>
   <div class="mi" id="mi-wakelock">💡 화면 꺼짐 방지<span class="cnt" id="wakelock-state">—</span></div>
+  <div class="mi" id="mi-theme">🌓 화면 테마<span class="cnt" id="theme-state">자동</span></div>
   <div class="mdiv"></div>
   <div class="mi" id="mi-export">📤 설정 내보내기</div>
   <div class="mi" id="mi-import">📂 설정 가져오기</div>
@@ -720,8 +759,10 @@ input,select{font-family:inherit;}
           </div>
         </div>
 
+        <div id="kakao-route-status" class="hidden" role="status" style="font-size:12px;color:var(--accent2);margin-top:7px"></div>
         <div id="controls">
           <button class="ctl primary" id="btn-play">▶ 시작</button>
+          <button class="ctl hidden" id="btn-kakao">&#xCE74;&#xCE74;&#xC624; &#xC548;&#xB0B4;</button>
           <button class="ctl ok" id="btn-done">✓ 구간 완료</button>
           <button class="ctl" id="btn-skip">다음 ▶</button>
         </div>
@@ -872,7 +913,42 @@ const TMAP = {
 };
 
 /* ─── 차량 (입장할 때 차량만 고른다 — 이름은 받지 않는다) ─── */
-const VEHICLES = ['토레스 1호차','토레스 2호차','토레스 3호차','토레스 4호차'];
+const VEHICLES = ['토레스 1호차','토레스 2호차','토레스 3호차','토레스 4호차','토레스 5호차',
+                  '아이오닉 1호차','아이오닉 2호차','아이오닉 3호차','아이오닉 4호차'];
+
+/* ─── 과제 — 과제마다 시나리오(지역·코스·구역)가 따로다 ───
+   토레스 1~4호차: 지금까지의 시나리오(내장 SCENARIOS + routes.json).
+   토레스 5호차·아이오닉: 각각 다른 과제 — 아직 시나리오가 없어 빈 과제로 둔다.
+   scenarios 가 null 이면 내장 시나리오를 그대로 쓰고, 객체면 그것으로 SCENARIOS 를 바꾼다.
+   빈 과제도 지역 하나·빈 시나리오 하나를 둬서 화면이 깨지지 않게 한다. */
+const PROJECT_EMPTY_REGION = '미정';
+function emptyProjectScenarios(){
+  const o = {};
+  o[PROJECT_EMPTY_REGION] = { center: [37.5665, 126.978], zoom: 12, a: { name: '등록된 시나리오 없음', legs: [] } };
+  return o;
+}
+const PROJECTS = {
+  torres:  { name: '토레스 1~4호차 과제', scenarios: null },
+  torres5: { name: '토레스 5호차 과제',   scenarios: emptyProjectScenarios },
+  ioniq:   { name: '아이오닉 과제',       scenarios: emptyProjectScenarios },
+};
+function vehicleProject(v){
+  const m = String(v || '').replace(/\s+/g, '').match(/^(.*?)(\d+)호차/);
+  if (!m) return 'torres';
+  const model = m[1] || '토레스';
+  if (model === '아이오닉') return 'ioniq';
+  if (model === '토레스' && Number(m[2]) === 5) return 'torres5';
+  return 'torres';
+}
+/** 입장한 차량의 과제로 SCENARIOS 를 맞춘다 — 다른 과제의 시나리오는 고를 수 없게 아예 뺀다 */
+function activateProject(v){
+  const p = PROJECTS[vehicleProject(v)];
+  if (!p.scenarios) return p;
+  const next = p.scenarios();
+  Object.keys(SCENARIOS).forEach(k => { delete SCENARIOS[k]; });
+  Object.assign(SCENARIOS, next);
+  return p;
+}
 
 /* ─── 주행 파라미터 ─── */
 const OFF_ROUTE_DISTANCE_M     = 100;   // 경로 이탈 임계값
@@ -1549,6 +1625,10 @@ function speakInfo(text, priority = false){
    ══════════════════════════════════════════════════════════════ */
 const NAV_APP = (typeof window !== 'undefined' && window.NavApp && typeof window.NavApp.post === 'function') ? window.NavApp : null;
 const APP_MODE = !!NAV_APP;
+if (APP_MODE && typeof NAV_APP.kakaoAvailable === 'function' && NAV_APP.kakaoAvailable()) {
+  const loginModeBadge = document.querySelector('#login-screen .auth-badge');
+  if (loginModeBadge) loginModeBadge.textContent = '\uce74\uce74\uc624 \ub0b4\ube44 - \uc2dc\ud5d8 \ubc84\uc804';
+}
 let appEchoOff = false;   // 앱이 바꾼 것을 화면에 반영하는 중 — 다시 앱으로 보내지 않는다
 
 function appPost(type, payload){
@@ -1588,9 +1668,129 @@ function textToBase64(text){
   return btoa(bin);
 }
 
+let kakaoPreviewRequest = null;
+let kakaoPreviewSignature = '';
+let kakaoPreviewCounter = 0;
+/* ── 화면 테마 (자동·라이트·다크) — 첫 칠은 <head> 의 짧은 스크립트, 여기서는 바꾸기·표시·앱 연동 ── */
+const THEME_KEY = 'nav-theme';
+const THEME_LABEL = { auto: '자동', light: '라이트', dark: '다크' };
+function themePref(){
+  let v = null;
+  try { v = localStorage.getItem(THEME_KEY); } catch (_) {}
+  return v === 'light' || v === 'dark' ? v : 'auto';
+}
+/** 태블릿의 다크 모드 설정 — 앱 안에서는 Android 가 알려 준다 (WebView 의 prefers-color-scheme 은 앱 테마를 따라가 믿을 수 없다) */
+function systemDark(){
+  if (APP_MODE && typeof NAV_APP.systemDark === 'function'){ try { return !!NAV_APP.systemDark(); } catch (_) {} }
+  return !(window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches);
+}
+function applyTheme(){
+  const pref = themePref();
+  const dark = pref === 'auto' ? systemDark() : pref === 'dark';
+  document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#0f111a' : '#ffffff');
+  const st = document.getElementById('theme-state');
+  if (st) st.textContent = THEME_LABEL[pref] + (pref === 'auto' ? (dark ? ' · 다크' : ' · 라이트') : '');
+  if (APP_MODE) appPost('theme', { dark });   // 카카오 지도·길안내·상태 표시줄 아이콘도 같은 테마로
+}
+applyTheme();   // 입장 화면부터 앱(상태 표시줄 아이콘)에 알린다
+let kakaoGuideState = '';   // 지도 칸 카카오 안내: '' · waiting_gps · searching · started
+function kakaoMode(){
+  return APP_MODE && typeof NAV_APP.kakaoAvailable === 'function' && NAV_APP.kakaoAvailable();
+}
+/* 출발지 접근 알림 — 카카오 안내를 출발지에서 200m 넘게 떨어진 곳에서 시작했으면,
+   출발지 200m 안에 들어올 때 한 번 "출발지 근처 도착 · 로깅 준비"를 화면·음성으로 알린다. */
+const KAKAO_NEAR_START_M = 200;
+let kakaoStartWatch = null;   // { legId, start:[lat,lng], armed: true|false|null(첫 위치로 판단), done }
+function armKakaoStartWatch(){
+  const leg = legs[legIdx] || {};
+  if (kakaoStartWatch && kakaoStartWatch.legId === leg.id) return;   // 같은 안내의 started 가 다시 와도 새로 켜지 않는다
+  if (currentSector() || !Array.isArray(leg.sLL)){ kakaoStartWatch = null; return; }
+  const far = lastPos ? haversine(lastPos[0], lastPos[1], leg.sLL[0], leg.sLL[1]) > KAKAO_NEAR_START_M : null;
+  kakaoStartWatch = { legId: leg.id, start: leg.sLL.slice(), armed: far, done: false };
+}
+function checkKakaoStartApproach(lat, lng){
+  const w = kakaoStartWatch;
+  if (!w || w.done || kakaoGuideState !== 'started' || !Number.isFinite(lat) || !Number.isFinite(lng)) return;
+  const d = haversine(lat, lng, w.start[0], w.start[1]);
+  if (w.armed === null){ w.armed = d > KAKAO_NEAR_START_M; return; }   // 시작 때 위치를 몰랐으면 첫 위치로 판단
+  if (!w.armed || d > KAKAO_NEAR_START_M) return;
+  w.done = true;
+  const msg = '출발지 근처에 도착했습니다 (약 ' + Math.round(d) + 'm). 로깅을 준비하세요!';
+  const status = $('kakao-route-status');
+  status.classList.remove('hidden');
+  status.textContent = msg;
+  toast(msg, 10000);
+  speakInfo('출발지 근처에 도착했습니다. 로깅을 준비하세요.', true);
+  if (typeof drEvent === 'function') drEvent('kakao_near_start', { legId: w.legId, distM: Math.round(d) });
+}
+/** 카카오 안내 시작·종료를 웹 주행 상태(구간 완료 버튼·주행 결과 기록)에 반영한다 — 앱의 자체 안내(play)는 켜지 않는다 */
+function setKakaoPlaying(on){
+  if (isPlaying === on) return;
+  isPlaying = on;
+  if (on){
+    if (!legStartTime){ legStartTime = new Date(); legStartPos = lastPos ? lastPos.slice() : null; }
+  } else { legStartTime = null; legStartPos = null; }
+  drOnPause(isPlaying);
+  drSync();
+  renderControls();
+  saveCheckpoint(true);
+}
+function kakaoSelectedWaypoints(leg) {
+  if (Number.isInteger(leg.pkgSeq)) {
+    const list = ACTIVE_PKG && ACTIVE_PKG.pkg && ACTIVE_PKG.pkg.legs;
+    const pkgLeg = Array.isArray(list) ? list.find(item => item.sequence === leg.pkgSeq && item.legId === leg.id) : null;
+    return pkgLeg && Array.isArray(pkgLeg.waypoints) ? pkgLeg.waypoints : null;
+  }
+  return WAYPOINTS[leg.id] || [];
+}
+
 const pendingTripExports = new Map();
 if (APP_MODE){
   window.NavAppBridge = {
+    onKakaoPreview(json){
+      const data = JSON.parse(json), request = kakaoPreviewRequest;
+      if (!request || data.requestId !== request.requestId) return;
+      const status = $('kakao-route-status');
+      status.classList.remove('hidden');
+      if (data.pending) { status.textContent = '\uce74\uce74\uc624 \uacbd\ub85c \ud0d0\uc0c9 \uc911...'; return; }
+      if (!data.ok || !Array.isArray(data.coordinates) || data.coordinates.length < 2) {
+        status.textContent = '\uce74\uce74\uc624 \uacbd\ub85c \ud0d0\uc0c9 \uc2e4\ud328: \uacbd\uc720\uc810\uacfc \uc5f0\uacb0 \uc0c1\ud0dc\ub97c \ud655\uc778\ud558\uc138\uc694.';
+        request.ok = false; return;
+      }
+      const checks = checkRequiredPoints(data.coordinates, request.waypoints);
+      const failed = checks.filter(item => !item.ok).length;
+      request.ok = failed === 0;
+      const ref = routeFor(request.legId);
+      const compare = ref && Array.isArray(ref.coords) && ref.coords.length > 1
+        ? compareRoutes({coords:data.coordinates, steps:[]}, ref) : null;
+      const suffix = compare ? ' / \uae30\uc874 \uacbd\ub85c \uc77c\uce58 ' + compare.sharedPct + '%' : '';
+      status.textContent = failed
+        ? '\uacbd\uc720\uc810 ' + failed + '\uac1c \ubbf8\ucda9\uc871 ? \uacbd\ub85c \ud655\uc778 \ud544\uc694'
+        : '\ucd9c\ubc1c\uc9c0 \uae30\uc900 \ubbf8\ub9ac\ubcf4\uae30 ' + (data.distanceM / 1000).toFixed(1) + 'km / \uacbd\uc720\uc810 ' + checks.length + '\uac1c \uacbd\ub85c \uadfc\uc811' + suffix;
+    },
+    /** 태블릿의 다크 모드 설정이 바뀌었다 — '자동'이면 따라 바꾼다 */
+    onSystemTheme(){ if (themePref() === 'auto') applyTheme(); },
+    /** 지도 칸 카카오 안내 상태 — waiting_gps · searching · started · failed · ended */
+    onKakaoGuide(json){
+      const d = JSON.parse(json);
+      kakaoGuideState = d.state || '';
+      const status = $('kakao-route-status');
+      if (d.message){ status.classList.remove('hidden'); status.textContent = d.message; }
+      document.body.classList.toggle('kakao-guiding', kakaoGuideState === 'started');
+      if (kakaoGuideState === 'started'){
+        setKakaoPlaying(true);
+        armKakaoStartWatch();
+      }
+      else if (kakaoGuideState === 'ended' || kakaoGuideState === 'failed'){
+        kakaoStartWatch = null;
+        setKakaoPlaying(false);
+        if (kakaoGuideState === 'failed') toast(d.message, 6000);
+        kakaoGuideState = '';
+      }
+      renderControls();
+    },
     /** 앱이 받은 휴대폰 GPS 측위 */
     onFix(json){
       const f = JSON.parse(json);
@@ -1598,6 +1798,7 @@ if (APP_MODE){
         latitude: f.lat, longitude: f.lng, accuracy: f.acc,
         speed: (f.speed == null ? null : f.speed), heading: (f.heading == null ? null : f.heading),
       } });
+      checkKakaoStartApproach(f.lat, f.lng);
     },
     /** 앱이 다음 구간으로 자동 전환했다 — 화면을 따라 옮긴다 */
     onLegAdvanced(json){
@@ -3607,7 +3808,7 @@ function applyLeg(start, opts){
   if (currentSector()){ applySector(); return; }
 
   const leg = legs[legIdx];
-  if (!leg){ renderSectorInfo(); return; }
+  if (!leg){ renderEmptyScenario(); return; }
 
   $('cur-idx').textContent =
     (legIdx + 1) + ' / ' + legs.length + ' · ' + leg.id;
@@ -3689,6 +3890,17 @@ function applySector(){
 }
 
 /** 섹터일 때 현재 구간 카드 채우기 */
+/** 구간이 하나도 없는 시나리오 (예: 아직 시나리오가 없는 과제) — 예전 구간 내용이 남아 보이지 않게 비운다 */
+function renderEmptyScenario(){
+  $('cur-idx').textContent = '등록된 구간 없음';
+  $('cur-s').textContent = '—';
+  $('cur-e').textContent = '—';
+  $('cur-road').textContent = '이 과제의 시나리오가 아직 없습니다';
+  $('cur-stats').classList.add('hidden');
+  $('cur-dist-inline').textContent = '';
+  renderControls();
+}
+
 function renderSectorInfo(){
   const sc = currentSector();
   if (!sc) return;
@@ -4817,10 +5029,11 @@ function safeFileNamePart(s){
     .replace(/\s+/g, '').replace(/^\.+|\.+$/g, '');
 }
 
-/** '토레스 3호차' → '3호차'. 번호를 못 찾으면 고른 값 그대로(안전한 문자만) */
+/** '토레스 3호차' → '토레스3호차', '아이오닉 1호차' → '아이오닉1호차' (차종이 없는 예전 값 '3호차' 는 토레스).
+ *  번호를 못 찾으면 고른 값 그대로(안전한 문자만) */
 function vehicleFileLabel(v){
-  const m = String(v || '').match(/(\d+)\s*호차/);
-  return m ? m[1] + '호차' : safeFileNamePart(v);
+  const m = String(v || '').replace(/\s+/g, '').match(/^(.*?)(\d+)호차/);
+  return m ? safeFileNamePart(m[1] || '토레스') + m[2] + '호차' : safeFileNamePart(v);
 }
 
 /** 지금 고른 주행 — 구역이면 동네 이름, 코스면 지역 + 코스 짧은 이름. 모르면 '주행기록' */
@@ -9221,6 +9434,7 @@ function recoverDriveSession(now){
   }
   s.last = null;   // 꺼져 있던 동안은 공백으로 세지 않는다 (사건으로 남긴다)
   drEvent('app_restart', { resumed: true });
+  toast('이전 수집 주행을 이어서 기록합니다. GPS 수신 상태를 확인해 주세요.', 6000);
   return null;
 }
 
@@ -9239,6 +9453,7 @@ function renderDriveResultSection(){
       esc(r.endedAt ? fmtKstTime(r.endedAt).slice(6) : '') + ' · ' + esc(r.endReason) + ' · 방문 ' +
       r.legs.filter(l => l.status === 'completed' && l.kind === 'collect').length + '/' + r.legs.filter(l => l.kind === 'collect').length +
       ' · <span class="rp-mono">' + esc(r.resultId) + '</span></div>' +
+      ((r.endReason === 'interrupted' || r.endReason === 'app_restart') ? '<div class="modal-desc">주행이 중단되어 마지막 기록 시각으로 종료했습니다. 결과 파일과 해당 날짜의 GPS 주행기록을 함께 전달해 주세요.</div>' : '') +
       '<div class="modal-actions"><button class="ctl" data-rp="dr-export">결과 파일 다시 내보내기</button></div>';
   }
   return html;
@@ -9333,11 +9548,16 @@ function renderStepsList(){
 
 function renderControls(){
   const sector = !!currentSector();
-  $('btn-play').textContent = isPlaying ? '⏸ 일시정지' : '▶ 시작';
-  $('btn-play').classList.toggle('primary', !isPlaying);
+  const kakaoBusy = kakaoMode() && !!kakaoGuideState;
+  $('btn-play').textContent = kakaoBusy ? (kakaoGuideState === 'started' ? '■ 안내 종료' : '■ 취소')
+    : (isPlaying ? '⏸ 일시정지' : '▶ 시작');
+  $('btn-play').classList.toggle('primary', !isPlaying && !kakaoBusy);
   // 구역 주행에는 구간 개념이 없어 완료·다음 버튼을 쓰지 않는다.
-  $('btn-done').disabled = sector || !isPlaying;
-  $('btn-skip').disabled = sector;
+  // 구간이 없는 시나리오(시나리오가 없는 과제)는 시작할 것이 없다.
+  const empty = !sector && !legs.length;
+  $('btn-play').disabled = empty && !kakaoBusy && !isPlaying;
+  $('btn-done').disabled = sector || empty || !isPlaying;
+  $('btn-skip').disabled = sector || empty;
 }
 
 /**
@@ -9440,12 +9660,22 @@ function showApp(){
 function buildVehicleGrid(){
   const g = $('vehicle-grid');
   g.innerHTML = '';
+  let group = '';
   VEHICLES.forEach(v => {
+    // 과제가 바뀔 때마다 제목 줄 — 과제마다 시나리오가 달라 섞이지 않게 나눠 보인다
+    const pk = vehicleProject(v);
+    if (pk !== group){
+      group = pk;
+      const h = document.createElement('div');
+      h.className = 'vehicle-group';
+      h.textContent = PROJECTS[pk].name;
+      g.appendChild(h);
+    }
     const b = document.createElement('button');
     b.className = 'vehicle-btn';
     b.textContent = v;
     b.onclick = () => {
-      [].forEach.call(g.children, c => c.classList.remove('on'));
+      [].forEach.call(g.querySelectorAll('.vehicle-btn'), c => c.classList.remove('on'));
       b.classList.add('on');
       vehicle = v;
       validateLogin();
@@ -9495,11 +9725,15 @@ async function enterApp(){
   renderControls();
   startExcelReminderTimer();
 
+  // 과제부터 맞춘다 — 아래 체크포인트·지역 복원이 이 과제의 시나리오 안에서만 이루어지게
+  const project = activateProject(vehicle);
+  $('badge-vehicle').title = project.name;
+
   const checkpoint = loadUsableCheckpoint();
   const ui = lsGet(K.ui, {});
   const savedLoc = checkpoint && checkpoint.loc ? checkpoint.loc : ui.loc;
   const savedSc = checkpoint && checkpoint.scKey ? checkpoint.scKey : ui.scKey;
-  const startLoc = (savedLoc && SCENARIOS[savedLoc]) ? savedLoc : '강남';
+  const startLoc = (savedLoc && SCENARIOS[savedLoc]) ? savedLoc : (SCENARIOS['강남'] ? '강남' : Object.keys(SCENARIOS)[0]);
   const startSc  = (savedSc && SCENARIOS[startLoc][savedSc]) ? savedSc : 'a';
 
   // routes.json(Ver.2 경로 원본)과 SDK를 함께 준비한다.
@@ -9545,8 +9779,10 @@ async function enterApp(){
   recoverDriveSession();
 
   try {
-    await loadTmapSdk();
-    await initMap();          // Tmapv3: 스타일 로드(ConfigLoad)까지 기다려야 선·도형이 보인다
+    if (!(APP_MODE && window.NavApp && typeof window.NavApp.kakaoAvailable === 'function' && window.NavApp.kakaoAvailable())) {
+      await loadTmapSdk();
+      await initMap();
+    }          // Tmapv3: 스타일 로드(ConfigLoad)까지 기다려야 선·도형이 보인다
   } catch (e){
     console.warn('TMAP SDK 로드 실패:', e && e.message);
     toast('TMAP 벡터 지도를 불러오지 못했습니다 — ' + ((e && e.message) || 'appKey·등록 도메인·WebGL을 확인하세요'), 6000);
@@ -9603,7 +9839,7 @@ function bindEvents(){
   $('settings-menu').onclick = e => e.stopPropagation();
 
   /* map tools */
-  $('btn-follow').onclick = recenterToMe;
+  $('btn-follow').onclick = () => { recenterToMe(); if (APP_MODE) appPost('kakaoMapFollow', {}); };
   $('btn-headup').onclick = toggleHeadingUp;
   $('btn-overview').onclick = toggleScenarioOverview;
   $('ov-close').onclick = closeScenarioOverview;
@@ -9613,7 +9849,63 @@ function bindEvents(){
   renderFullscreenState();
 
   /* controls */
-  $('btn-play').onclick = togglePlay;
+  $('btn-play').onclick = () => {
+    if (kakaoMode()){
+      // 카카오 안내는 지도 칸에서 바로 진행한다: ▶ 시작 → (GPS 대기·탐색 중 ■ 취소) → ■ 안내 종료
+      if (kakaoGuideState === 'started'){ if (confirm('카카오 안내를 종료할까요?')) appPost('kakaoGuideStop', {}); return; }
+      if (kakaoGuideState){ appPost('kakaoGuideStop', {}); return; }
+      if (!isPlaying){ $('btn-kakao').click(); return; }
+    }
+    togglePlay();
+  };
+  if (APP_MODE && window.NavApp && typeof window.NavApp.kakaoAvailable === 'function' && window.NavApp.kakaoAvailable()) {
+    document.body.style.background = 'transparent';
+    $('map-wrap').style.background = 'transparent';
+    let lastNativeMapPayload = '';
+    function syncNativeMap() {
+      const rect = $('map-wrap').getBoundingClientRect();
+      const leg = legs[legIdx] || {};
+      const point = lastPos || leg.sLL || [37.5665, 126.9780];
+      const payload = {left: rect.left, top: rect.top, width: rect.width, height: rect.height,
+        viewport: window.innerWidth, latitude: point[0], longitude: point[1]};
+      const serialized = JSON.stringify(payload);
+      if (serialized !== lastNativeMapPayload) { lastNativeMapPayload = serialized; appPost('kakaoMapBounds', payload); }
+      if (rect.width && rect.height && !currentSector() && leg.id && leg.sLL && leg.eLL) {
+        const vias = kakaoSelectedWaypoints(leg);
+        if (!Array.isArray(vias)) { if (kakaoPreviewSignature !== 'invalid') { kakaoPreviewSignature = 'invalid'; kakaoPreviewRequest = null; appPost('kakaoClearPreview', {}); } $('kakao-route-status').classList.remove('hidden'); $('kakao-route-status').textContent = '\ud655\uc815 \uacbd\ub85c\uc758 \uacbd\uc720\uc810\uc744 \ud655\uc778\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4.'; return; }
+        const signature = JSON.stringify([loc, scKey, leg.id, leg.sLL, leg.eLL, vias]);
+        if (signature !== kakaoPreviewSignature) {
+          kakaoPreviewSignature = signature;
+          const req = {requestId: String(++kakaoPreviewCounter), legId: leg.id, start: leg.sLL, end: leg.eLL, waypoints: vias};
+          kakaoPreviewRequest = req;
+          $('kakao-route-status').classList.remove('hidden');
+          $('kakao-route-status').textContent = '\uce74\uce74\uc624 \uacbd\ub85c \ud0d0\uc0c9 \uc911...';
+          appPost('kakaoPreview', req);
+        }
+      } else if (currentSector() && kakaoPreviewSignature !== 'sector') { kakaoPreviewRequest = null; kakaoPreviewSignature = 'sector'; appPost('kakaoClearPreview', {}); $('kakao-route-status').classList.add('hidden'); }
+    }
+    window.addEventListener('resize', syncNativeMap);
+    new ResizeObserver(syncNativeMap).observe($('map-wrap'));
+    setInterval(syncNativeMap, 3000);
+    syncNativeMap();
+  }
+  const kakaoButton = $('btn-kakao');
+  kakaoButton.classList.add('hidden');   // ▶ 시작이 같은 일을 한다 — 버튼을 두 개 두지 않는다
+  kakaoButton.onclick = () => {
+    const leg = legs[legIdx] || {};
+    if (currentSector()) { toast('\uad6c\uac04 \uacbd\ub85c\ub97c \uba3c\uc800 \uc120\ud0dd\ud558\uc138\uc694', 4000); return; }
+    const end = leg.eLL;
+    if (!end || !Number.isFinite(end[0]) || !Number.isFinite(end[1])) { toast('\ubaa9\uc801\uc9c0\ub97c \ud655\uc778\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4', 4000); return; }
+    const vias = kakaoSelectedWaypoints(leg);
+    if (!Array.isArray(vias) || vias.length > 5 || vias.some(p => !Array.isArray(p) || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))) {
+      toast('\uacbd\uc720\uc810\uc744 \uc804\ub2ec\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4. \uacbd\uc720\uc810 \uc124\uc815\uc744 \ud655\uc778\ud558\uc138\uc694.', 5000); return;
+    }
+    // \ubbf8\ub9ac\ubcf4\uae30\uc5d0\uc11c \uacbd\uc720\uc810\uc744 \ubaa8\ub450 \uc9c0\ub098\ub294 \uacbd\ub85c\uac00 \ud655\uc778\ub410\uc73c\uba74 \ubb3b\uc9c0 \uc54a\uace0 \ubc14\ub85c \uc548\ub0b4\ud55c\ub2e4 \u2014 \uc2e4\ud328\u00b7\ubbf8\ucda9\uc871\u00b7\ubbf8\ud655\uc778\uc77c \ub54c\ub9cc \uacbd\uace0
+    const previewOk = kakaoPreviewRequest && kakaoPreviewRequest.legId === leg.id && kakaoPreviewRequest.ok === true;
+    if (!previewOk && !confirm('\uce74\uce74\uc624\uac00 \ud604\uc7ac \uc704\uce58\uc5d0\uc11c \ubaa9\uc801\uc9c0\uae4c\uc9c0 \uacbd\ub85c\ub97c \uc0c8\ub85c \ud0d0\uc0c9\ud569\ub2c8\ub2e4. \uae30\uc874 \ud655\uc815 \uacbd\ub85c\uc640 \ud544\uc218 \uacbd\uc720\uc810\uc744 \ub530\ub974\uc9c0 \uc54a\uc744 \uc218 \uc788\uc2b5\ub2c8\ub2e4. \uacc4\uc18d\ud560\uae4c\uc694?')) return;
+    appPost('kakaoGuide', { latitude: end[0], longitude: end[1], startLatitude: leg.sLL && leg.sLL[0], startLongitude: leg.sLL && leg.sLL[1], vehicle: vehicle,
+      scenario: typeof scKey === 'string' ? scKey : '', legId: leg.id || '', destination: leg.e || '', waypoints: vias });
+  };
   $('btn-done').onclick = () => completeLeg(false);
   $('btn-skip').onclick = () => nextLeg();
 
@@ -9654,14 +9946,28 @@ function bindEvents(){
       const n = await countTripEntriesByDate(todayKey());
       alert('Drive 전송 상태\n\n폴더 선택: ' + (s.connected ? '완료' : '연결 필요') +
         '\n오늘 GPS 기록: ' + n + '건\n이 차량의 전송 대기 파일: ' + s.queued + '개' +
+        (s.pendingNames && s.pendingNames.length ? '\n' + s.pendingNames.slice(0, 10).join('\n') + (s.pendingNames.length > 10 ? '\n외 ' + (s.pendingNames.length - 10) + '개' : '') : '') +
         (s.blockedCsv ? '\n전송하지 않은 이전 CSV: ' + s.blockedCsv + '개 (주행기록을 다시 보내 주세요)' : '') +
         (s.unassigned ? '\n차량 정보 없는 이전 대기 파일: ' + s.unassigned + '개 (자동 전송하지 않음)' : '') +
         '\n전송 중: ' + (s.running ? '예' : '아니요') +
-        '\n최근 상태: ' + s.lastResult);
+        '\n최근 상태: ' + s.lastResult + '\nDrive 전송 완료는 Route Viewer의 가져오기 완료를 뜻하지 않습니다.');
     } catch (e) { alert('전송 상태를 확인하지 못했습니다. 페이지를 새로고침해 주세요.'); }
   };
   $('mi-download').onclick = () => { closeMenu(); downloadTodayLog().catch(e => alert(e && e.message || '엑셀 파일을 만들지 못했습니다.')); };
   $('mi-traffic').onclick = cycleTrafficDensity;   // 연속으로 눌러 고를 수 있게 메뉴를 닫지 않는다
+  // 🌓 화면 테마: 자동 → 라이트 → 다크 → 자동 … (메뉴는 열어 둔 채 바로 바뀐다)
+  $('mi-theme').onclick = () => {
+    const next = { auto: 'light', light: 'dark', dark: 'auto' }[themePref()];
+    try { localStorage.setItem(THEME_KEY, next); } catch (_) {}
+    applyTheme();
+  };
+  if (window.matchMedia){
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onSys = () => { if (themePref() === 'auto') applyTheme(); };
+    if (mq.addEventListener) mq.addEventListener('change', onSys); else if (mq.addListener) mq.addListener(onSys);
+  }
+  applyTheme();
+
   $('mi-wakelock').onclick = async () => {
     if (wakeLock){ releaseWakeLock(); }
     else if (!(await requestWakeLock())){
@@ -9793,7 +10099,7 @@ function closeMenu(){ $('settings-menu').classList.remove('on'); }
 })();
 
 /* ─── Service Worker (PWA) ─── */
-if ('serviceWorker' in navigator &&
+if (!APP_MODE && 'serviceWorker' in navigator &&
     (location.protocol === 'https:' || location.hostname === 'localhost')){
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

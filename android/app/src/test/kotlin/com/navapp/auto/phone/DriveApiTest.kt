@@ -105,13 +105,13 @@ class DriveApiTest {
     private fun folders(name: String) = items.filter { it.name == name && it.mime == DriveApi.FOLDER_MIME }
     private val xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
-    @Test fun `처음 올리면 Torres·2호차 폴더를 만들고 그 안에 넣는다, 내용이 바이트 그대로`() {
+    @Test fun `처음 올리면 Torres·토레스2호차 폴더를 만들고 그 안에 넣는다, 내용이 바이트 그대로`() {
         val bytes = Random(1).nextBytes(20_813)
         val saved = api().upload("토레스 2호차", "주행기록_2026-10-10_1420.xlsx", xlsx, bytes)
-        assertEquals("Torres/2호차/주행기록_2026-10-10_1420.xlsx", saved.path)
+        assertEquals("Torres/토레스2호차/주행기록_2026-10-10_1420.xlsx", saved.path)
         val torres = folders("Torres").single()
         assertEquals(listOf("root"), torres.parents)
-        val car2 = folders("2호차").single()
+        val car2 = folders("토레스2호차").single()
         assertEquals(listOf(torres.id), car2.parents)
         val file = items.single { it.id == saved.id }
         assertEquals(listOf(car2.id), file.parents)
@@ -122,7 +122,7 @@ class DriveApiTest {
         for (v in listOf("토레스 2호차", "토레스 3호차", "토레스 1호차", "토레스 4호차", "토레스 2호차"))
             api().upload(v, "주행기록_$v.xlsx", xlsx, byteArrayOf(1, 2, 3))
         val torres = folders("Torres").single()                     // Torres 는 하나만
-        for (n in 1..4) assertEquals(listOf(torres.id), folders("${n}호차").single().parents)
+        for (n in 1..4) assertEquals(listOf(torres.id), folders("토레스${n}호차").single().parents)
     }
 
     @Test fun `같은 이름이 있어도 덮어쓰지 않는다 — 앞 파일은 그대로, 새 파일은 (2)`() {
@@ -131,8 +131,8 @@ class DriveApiTest {
         api().upload("토레스 2호차", "주행기록_2026-10-10_1420.xlsx", xlsx, first)
         val s2 = api().upload("토레스 2호차", "주행기록_2026-10-10_1420.xlsx", xlsx, second)
         val s3 = api().upload("토레스 2호차", "주행기록_2026-10-10_1420.xlsx", xlsx, second)
-        assertEquals("Torres/2호차/주행기록_2026-10-10_1420 (2).xlsx", s2.path)
-        assertEquals("Torres/2호차/주행기록_2026-10-10_1420 (3).xlsx", s3.path)
+        assertEquals("Torres/토레스2호차/주행기록_2026-10-10_1420 (2).xlsx", s2.path)
+        assertEquals("Torres/토레스2호차/주행기록_2026-10-10_1420 (3).xlsx", s3.path)
         assertArrayEquals(first, items.single { it.name == "주행기록_2026-10-10_1420.xlsx" }.bytes)
     }
 
@@ -163,8 +163,24 @@ class DriveApiTest {
     }
 
     @Test fun `차량 폴더 이름`() {
-        assertEquals("2호차", DriveApi.vehicleFolder("토레스 2호차"))
-        assertEquals("4호차", DriveApi.vehicleFolder("토레스 4 호차"))
+        assertEquals("토레스2호차", DriveApi.vehicleFolder("토레스 2호차"))
+        assertEquals("토레스4호차", DriveApi.vehicleFolder("토레스 4 호차"))
+        assertEquals("아이오닉1호차", DriveApi.vehicleFolder("아이오닉 1호차"))
+        assertEquals("토레스3호차", DriveApi.vehicleFolder("3호차"))            // 차종 없는 예전 값은 토레스
         try { DriveApi.vehicleFolder(" "); fail("빈 차량을 막지 못했다") } catch (_: IllegalStateException) {}
+    }
+
+    @Test fun `차종별 맨 위 폴더 — 토레스는 Torres, 아이오닉은 Ioniq, 모르는 차종은 올리지 않는다`() {
+        assertEquals("Torres", DriveApi.rootFolder("토레스 5호차"))
+        assertEquals("Ioniq", DriveApi.rootFolder("아이오닉 3호차"))
+        try { DriveApi.rootFolder("카니발 1호차"); fail("모르는 차종을 막지 못했다") } catch (_: IllegalStateException) {}
+    }
+
+    @Test fun `아이오닉은 Ioniq·아이오닉1호차 폴더에 — 같은 번호 토레스와 섞이지 않는다`() {
+        val ioniq = api().upload("아이오닉 1호차", "아이오닉1호차_20261218_삼성동.xlsx", xlsx, byteArrayOf(1))
+        val torres = api().upload("토레스 1호차", "토레스1호차_20261218_삼성동.xlsx", xlsx, byteArrayOf(2))
+        assertEquals("Ioniq/아이오닉1호차/아이오닉1호차_20261218_삼성동.xlsx", ioniq.path)
+        assertEquals("Torres/토레스1호차/토레스1호차_20261218_삼성동.xlsx", torres.path)
+        assertEquals(listOf(folders("Ioniq").single().id), folders("아이오닉1호차").single().parents)
     }
 }

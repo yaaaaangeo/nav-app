@@ -7,11 +7,18 @@
   const FOLDERS_KEY = 'nav-app-drive-vehicle-folders-v1';
   let token = '', expiresAt = 0, folder = '', connectedVehicle = '', running = false, queuedDuringFlush = false, lastResult = '아직 전송을 시도하지 않았습니다.';
 
+  // 차량 키: '토레스 1호차' → '토레스1호차', '아이오닉 1호차' → '아이오닉1호차'.
+  // 차종이 없던 예전 키('1호차' — 대기열·기억한 폴더에 남아 있을 수 있음)는 토레스로 읽는다.
   function vehicleKey(value) {
-    const m = String(value || '').match(/(\d+)\s*호차/);
+    const m = String(value || '').replace(/\s+/g, '').match(/^(.*?)(\d+)호차/);
     if (!m) throw new Error('먼저 차량을 선택해 주세요.');
-    return m[1] + '호차';
+    return (m[1] || '토레스') + m[2] + '호차';
   }
+  function sameVehicle(stored, key) {
+    try { return !!stored && vehicleKey(stored) === key; } catch (_) { return false; }
+  }
+  /** 토레스의 예전 키·폴더 이름 ('토레스1호차' → '1호차') — 다른 차종은 없음 */
+  function legacyKey(key) { return key.indexOf('토레스') === 0 ? key.slice(3) : null; }
   function rememberedFolders() {
     try { return JSON.parse(root.localStorage.getItem(FOLDERS_KEY) || '{}') || {}; } catch (_) { return {}; }
   }
@@ -76,7 +83,7 @@
     try {
       let count = 0;
       while (true) {
-        const items = (await operation('readonly', s => s.getAll())).filter(item => item.vehicle === connectedVehicle && !/\.csv$/i.test(item.name || ''));
+        const items = (await operation('readonly', s => s.getAll())).filter(item => sameVehicle(item.vehicle, connectedVehicle) && !/\.csv$/i.test(item.name || ''));
         if (!items.length) break;
         for (const item of items) {
           if (Date.now() >= expiresAt) throw new Error('로그인 만료');
@@ -85,7 +92,7 @@
           count++;
         }
       }
-      const blocked = (await operation('readonly', s => s.getAll())).filter(item => item.vehicle === connectedVehicle && /\.csv$/i.test(item.name || '')).length;
+      const blocked = (await operation('readonly', s => s.getAll())).filter(item => sameVehicle(item.vehicle, connectedVehicle) && /\.csv$/i.test(item.name || '')).length;
       if (count) lastResult = 'Drive로 ' + count + '개 파일을 전송했습니다.';
       else if (!silentEmpty) lastResult = blocked ? '이전 CSV 대기 파일은 전송하지 않습니다. 주행기록을 다시 보내 주세요.' : '폴더를 선택했습니다. 전송 대기 중인 파일은 없습니다.';
       if (root.webDriveNotice && (count || !silentEmpty)) root.webDriveNotice(lastResult);
@@ -103,7 +110,8 @@
     if (meta.trashed || meta.mimeType !== 'application/vnd.google-apps.folder' || !meta.capabilities || meta.capabilities.canAddChildren !== true)
       throw new Error('선택한 폴더에 기록을 추가할 수 없습니다.');
     const label = String(meta.name || '').replace(/\s+/g, '');
-    if (label !== vehicle && label !== '토레스' + vehicle) throw new Error(vehicle + ' 폴더를 선택해 주세요.');
+    // 폴더 이름은 차량 키와 같아야 한다 (토레스는 예전 이름 '1호차' 폴더도 받는다)
+    if (label !== vehicle && label !== legacyKey(vehicle)) throw new Error(vehicle + ' 폴더를 선택해 주세요.');
     rememberFolder(vehicle, meta.id);
     folder = meta.id; connectedVehicle = vehicle;
     if (root.webDriveNotice) root.webDriveNotice(vehicle + ' 폴더에 연결했습니다.');
@@ -119,7 +127,8 @@
       callback: async response => {
         if (response.error || !response.access_token) return report(new Error(response.error || '로그인 실패'));
         token = response.access_token; expiresAt = Date.now() + Math.max(0, Number(response.expires_in || 0) - 60) * 1000;
-        const previous = rememberedFolders()[requestedVehicle];
+        const saved = rememberedFolders();
+        const previous = saved[requestedVehicle] || (legacyKey(requestedVehicle) && saved[legacyKey(requestedVehicle)]);
         if (previous) {
           try { await useFolder(previous, requestedVehicle); return; }
           catch (e) {
@@ -146,8 +155,9 @@
   async function status(selectedVehicle) {
     const requestedVehicle = vehicleKey(selectedVehicle);
     const items = await operation('readonly', s => s.getAll());
-    return { queued: items.filter(x => x.vehicle === requestedVehicle && !/\.csv$/i.test(x.name || '')).length,
-      blockedCsv: items.filter(x => x.vehicle === requestedVehicle && /\.csv$/i.test(x.name || '')).length,
+    const pending = items.filter(x => sameVehicle(x.vehicle, requestedVehicle) && !/\.csv$/i.test(x.name || ''));
+    return { queued: pending.length, pendingNames: pending.map(x => x.name),
+      blockedCsv: items.filter(x => sameVehicle(x.vehicle, requestedVehicle) && /\.csv$/i.test(x.name || '')).length,
       unassigned: items.filter(x => !x.vehicle).length,
       connected: !!folder && !!token && connectedVehicle === requestedVehicle && Date.now() < expiresAt, running, lastResult };
   }

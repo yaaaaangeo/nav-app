@@ -89,6 +89,27 @@ test('선택 차량과 다른 이름의 폴더에는 보내지 않는다', async
   assert.ok(f.notices.some(x => x.includes('1호차 폴더')));
 });
 
+test('아이오닉은 아이오닉1호차 폴더만 받고, 같은 번호 토레스 기록은 보내지 않는다', async () => {
+  const f=fixture(); f.folderName('아이오닉1호차');
+  await f.drive.enqueue('torres','t.xlsx','application/octet-stream',new Blob(['t']),'토레스 1호차');
+  await f.drive.enqueue('ioniq','i.xlsx','application/octet-stream',new Blob(['i']),'아이오닉 1호차');
+  f.connect('아이오닉 1호차'); await tick();
+  assert.ok(f.records.has('torres')); assert.ok(!f.records.has('ioniq'));
+  const g=fixture(); g.folderName('1호차');   // 예전 토레스 이름의 폴더는 아이오닉이 쓸 수 없다
+  await g.drive.enqueue('ioniq','i.xlsx','application/octet-stream',new Blob(['i']),'아이오닉 1호차');
+  g.connect('아이오닉 1호차'); await tick();
+  assert.ok(g.records.has('ioniq'));
+  assert.ok(g.notices.some(x => x.includes('아이오닉1호차 폴더')));
+});
+
+test('예전 키(1호차)로 대기 중이던 기록은 토레스 1호차 폴더로 보낸다', async () => {
+  const f=fixture(); f.folderName('토레스1호차');
+  f.records.set('old',{id:'old',name:'old.xlsx',vehicle:'1호차',mime:'application/octet-stream',data:new Blob(['o'])});
+  f.connect('토레스 1호차'); await tick();
+  assert.equal(f.records.size,0);
+  assert.equal(f.requests.filter(r=>r.url.includes('/upload/')).length,1);
+});
+
 test('차량 정보 없는 이전 대기 파일은 어느 호차로도 자동 전송하지 않는다', async () => {
   const f=fixture();
   f.records.set('old',{id:'old',name:'old.json',mime:'application/json',data:new Blob(['{}'])});

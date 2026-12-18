@@ -456,7 +456,7 @@ function checkResultShape(r, p){
   assert.ok(!/"coords"|"lat"\s*:/.test(text), 'GPS 원본 좌표를 넣지 않는다 (원본은 주행기록 엑셀)');
   assert.strictEqual(r.gpsSource.kind, 'nav-app-trip-log');
   // 예상 이름(참고용) — 실제 파일 이름처럼 보이는 fileNamePrefix 칸은 두지 않는다 (이름 규칙은 trip_log_name.test.js)
-  assert.match(r.gpsSource.expectedFileNamePrefix, /^2호차_\d{8}_[^_.]+$/);
+  assert.match(r.gpsSource.expectedFileNamePrefix, /^토레스2호차_\d{8}_[^_.]+$/);
   assert.ok(!('fileNamePrefix' in r.gpsSource));
 }
 

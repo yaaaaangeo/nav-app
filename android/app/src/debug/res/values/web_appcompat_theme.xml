@@ -1,0 +1,4 @@
+<resources>
+    <!-- 디버그 메인 화면(WebActivity)이 AppCompatActivity 라서 AppCompat 테마가 필요하다. 릴리스는 기존 테마 그대로. -->
+    <style name="WebAppCompatTheme" parent="Theme.AppCompat.NoActionBar" />
+</resources>

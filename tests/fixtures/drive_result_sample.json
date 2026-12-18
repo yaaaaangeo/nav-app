@@ -888,10 +888,10 @@
   "date": "2026-09-17",
   "fromTime": "09:30:00",
   "toTime": "11:21:21",
-  "expectedFileNamePrefix": "2호차_20260917_강남확정v1"
+  "expectedFileNamePrefix": "토레스2호차_20260917_강남확정v1"
  },
  "integrity": {
   "algorithm": "SHA-256",
-  "sha256": "c28bf822d7ebe143a41990c76b8a44b8fec15f30c6a39a0d5afab8ed160b270f"
+  "sha256": "e7005c28e68c612ba2b0f26def9fdb1c589b4cc508207b69d91dac8c514d02bc"
  }
 }

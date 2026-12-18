@@ -1,0 +1,3 @@
+<resources>
+    <style name="KakaoTestTheme" parent="Theme.AppCompat.Light.NoActionBar" />
+</resources>

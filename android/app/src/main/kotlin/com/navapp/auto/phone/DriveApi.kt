@@ -8,7 +8,7 @@ import java.net.URLEncoder
 import java.security.MessageDigest
 
 /**
- * 구글 드라이브 REST v3 — 주행기록을 Torres/<n호차>/ 에 올리고, 다시 읽어 확인한다.
+ * 구글 드라이브 REST v3 — 주행기록을 Torres/토레스<n>호차/ · Ioniq/아이오닉<n>호차/ 에 올리고, 다시 읽어 확인한다.
  * Android 에 기대지 않는다 (가짜 드라이브 서버로 단위 시험을 한다: DriveApiTest).
  *
  *  · drive.file 권한이라 이 앱이 만든 폴더·파일만 보인다 — Torres 와 차량 폴더도 이 앱이 만든다.
@@ -20,12 +20,13 @@ class DriveApi(private val token: String, private val base: String = "https://ww
     data class Saved(val id: String, val path: String, val size: Int)
 
     fun upload(vehicle: String, name: String, mime: String, bytes: ByteArray): Saved {
-        val root = findOrCreateFolder(ROOT_FOLDER, null)
+        val rootName = rootFolder(vehicle)
+        val root = findOrCreateFolder(rootName, null)
         val folderName = vehicleFolder(vehicle)
         val folder = findOrCreateFolder(folderName, root)
         val (id, finalName) = putFile(folder, name, mime, bytes)
         verify(id, folder, bytes)
-        return Saved(id, "$ROOT_FOLDER/$folderName/$finalName", bytes.size)
+        return Saved(id, "$rootName/$folderName/$finalName", bytes.size)
     }
 
     private fun findOrCreateFolder(name: String, parent: String?): String {
@@ -96,13 +97,24 @@ class DriveApi(private val token: String, private val base: String = "https://ww
     }
 
     companion object {
-        const val ROOT_FOLDER = "Torres"
+        /** 차종 → 드라이브 맨 위 폴더 */
+        private val ROOT_FOLDERS = mapOf("토레스" to "Torres", "아이오닉" to "Ioniq")
         const val FOLDER_MIME = "application/vnd.google-apps.folder"
 
-        /** "토레스 2호차" → "2호차" (차량을 모르면 업로드하지 않는다 — WebActivity 가 막는다) */
+        private fun parse(vehicle: String): Pair<String, String>? =
+            Regex("""^(.*?)(\d+)호차""").find(vehicle.replace(Regex("""\s+"""), ""))
+                ?.let { (it.groupValues[1].ifEmpty { "토레스" }) to it.groupValues[2] }   // 차종 없는 예전 값은 토레스
+
+        /** "토레스 2호차" → "토레스2호차", "아이오닉 1호차" → "아이오닉1호차" (차량을 모르면 업로드하지 않는다 — WebActivity 가 막는다) */
         fun vehicleFolder(vehicle: String): String {
-            val m = Regex("""(\d+)\s*호차""").find(vehicle)
-            return if (m != null) "${m.groupValues[1]}호차" else vehicle.trim().ifEmpty { error("차량을 알 수 없습니다") }
+            val p = parse(vehicle)
+            return if (p != null) "${p.first}${p.second}호차" else vehicle.trim().ifEmpty { error("차량을 알 수 없습니다") }
+        }
+
+        /** "토레스 2호차" → "Torres", "아이오닉 1호차" → "Ioniq" — 모르는 차종은 올리지 않는다 (엉뚱한 폴더에 섞이지 않게) */
+        fun rootFolder(vehicle: String): String {
+            val model = parse(vehicle)?.first ?: error("차량을 알 수 없습니다")
+            return ROOT_FOLDERS[model] ?: error("드라이브 폴더가 정해지지 않은 차종입니다: $model")
         }
 
         fun md5(bytes: ByteArray): String = MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }

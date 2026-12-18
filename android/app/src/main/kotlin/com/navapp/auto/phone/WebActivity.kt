@@ -3,6 +3,11 @@ package com.navapp.auto.phone
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.graphics.Color
+import android.content.res.Configuration
+import android.view.View
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.location.Location
@@ -37,9 +42,15 @@ import org.json.JSONObject
  * 띄우는 주소: 디버그 빌드는 테스트 저장소, 배포 빌드는 실사용 주소.
  * (디버그 빌드는 `adb shell am start -n com.navapp.auto/.phone.WebActivity --es webUrl <주소>` 로 바꿀 수 있다)
  */
-class WebActivity : Activity() {
+class WebActivity : WebActivityBase() {
 
     private lateinit var web: WebView
+    private lateinit var root: FrameLayout
+    private var kakaoMap: View? = null
+    private var kakaoMoveTo: java.lang.reflect.Method? = null
+    private var kakaoGuiding = false
+    private var kakaoDark = false   // 웹 화면 테마 — 카카오 지도를 나중에 만들어도 같은 테마로
+    private var forwardingMapGesture = false
     private var lastFixSent: Location? = null
     private var lastLegKey: String? = null
     private var lastGuidance: Boolean? = null
@@ -71,7 +82,10 @@ class WebActivity : Activity() {
         val url = webUrl()
 
         web = WebView(this)
-        setContentView(web)
+        root = FrameLayout(this)
+        root.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        setContentView(root)
+        if (debuggable()) web.setBackgroundColor(Color.TRANSPARENT)
         // 휴대폰 화면이 꺼져도(차량 주행 중 보통 그렇다) 웹앱이 멈추지 않게 —
         // 기본값이면 화면이 꺼질 때 웹 렌더러가 얼어 1초 기록·차량 버튼(엑셀 → 드라이브)이 멈춘다
         web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -95,7 +109,14 @@ class WebActivity : Activity() {
         // 웹 화면과 Android 가 반드시 같은 routes.json 을 쓴다 — 다르면 웹에서 고른 구간을 Android 가 찾지 못한다
         if (localWeb) AppState.useBundledRoutes()      // 앱에 넣은 웹앱 = 앱에 넣은 routes.json
         else AppState.refreshRoutesFromWeb(url)        // 배포된 웹앱 = 같은 주소의 routes.json
+        var workerCleanupAttempted = false
         web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, pageUrl: String?) {
+                super.onPageFinished(view, pageUrl)
+                if (!localWeb || workerCleanupAttempted || pageUrl == null || Uri.parse(pageUrl).host != base.host) return
+                workerCleanupAttempted = true
+                view.evaluateJavascript("""(function(){ if (!navigator.serviceWorker) return; navigator.serviceWorker.getRegistrations().then(function(rs){ if (!rs.length) return; return Promise.all(rs.map(function(r){return r.unregister()})).then(function(){location.reload()}); }).catch(function(){}); })();""", null)
+            }
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 if (!localWeb) return null
                 val u = request.url
@@ -215,6 +236,11 @@ class WebActivity : Activity() {
         val loc = AppState.location
         if (loc != null && loc !== lastFixSent) {
             lastFixSent = loc
+            // 카카오 지도(디버그)는 웹의 3초 동기화를 기다리지 않고 GPS 를 받자마자 옮긴다
+            kakaoMap?.let { map -> runCatching {
+                (kakaoMoveTo ?: map.javaClass.getMethod("moveTo", Double::class.javaPrimitiveType, Double::class.javaPrimitiveType)
+                    .also { kakaoMoveTo = it }).invoke(map, loc.latitude, loc.longitude)
+            } }
             call("onFix", JSONObject().apply {
                 put("lat", loc.latitude); put("lng", loc.longitude); put("acc", loc.accuracy.toDouble())
                 if (loc.hasSpeed()) put("speed", loc.speed.toDouble())
@@ -280,6 +306,9 @@ class WebActivity : Activity() {
         // 이 앱은 save 의 tripLog 표시로 주행기록을 알아본다 — 웹이 이걸 보고 '3호차_20261027_삼성동.xlsx' 같은 새 이름을 쓴다.
         // 없는 예전 APK 에는 웹이 예전 이름('주행기록_…')을 보낸다 (이름으로만 드라이브 업로드를 정했으므로).
         @JavascriptInterface fun namedTripLog(): Boolean = true
+        @JavascriptInterface fun kakaoAvailable(): Boolean = debuggable()
+        /** 태블릿의 다크 모드 설정 — 웹 화면 테마 '자동'이 따른다 */
+        @JavascriptInterface fun systemDark(): Boolean = isSystemDark()
     }
 
     private fun handle(type: String, d: JSONObject) {
@@ -331,6 +360,40 @@ class WebActivity : Activity() {
                 .onSuccess { note(it) }
                 .onFailure { note("Android 가 확정 경로를 받지 않았습니다: ${it.message}") }
             "routePackageClear" -> AppState.clearRoutePackage()
+            "kakaoMapBounds" -> updateKakaoMap(d)
+            "kakaoClearPreview" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("clearPreview").invoke(map) } }
+            "kakaoPreview" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("requestPreview", String::class.java).invoke(map, d.toString()) } }
+            "theme" -> {
+                kakaoDark = d.optBoolean("dark", false)
+                applySystemBarIcons(light = !kakaoDark)
+                kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("setDark", Boolean::class.javaPrimitiveType).invoke(map, kakaoDark) } }
+            }
+            "kakaoGuideStop" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("stopGuide").invoke(map) } }
+            "kakaoMapFollow" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("resumeFollow").invoke(map) } }
+            "kakaoGuide" -> {
+                val latitude = d.optDouble("latitude", Double.NaN)
+                val longitude = d.optDouble("longitude", Double.NaN)
+                if (!debuggable() || latitude !in 33.0..39.5 || longitude !in 124.0..132.0 || AppState.session == null) {
+                    note("\uce74\uce74\uc624 \uc548\ub0b4\ub97c \uc2dc\uc791\ud560 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4")
+                } else if (kakaoMap != null && runCatching {
+                        // 메인 화면 지도 칸에서 바로 안내한다 — 별도 화면으로 넘어가지 않는다
+                        val payload = JSONObject(d.toString()).put("vehicle", AppState.session?.first ?: "")
+                        kakaoMap!!.javaClass.getMethod("startGuide", String::class.java).invoke(kakaoMap, payload.toString())
+                    }.isSuccess) {
+                    // 시작 요청 완료 — 진행 상태는 onKakaoGuide 로 웹에 알린다
+                } else {
+                    val intent = Intent().setClassName(this, "$packageName.phone.KakaoSdkTestActivity")
+                        .putExtra("navappIntegrated", true)
+                        .putExtra("latitude", latitude).putExtra("longitude", longitude)
+                        .putExtra("startLatitude", d.optDouble("startLatitude", Double.NaN)).putExtra("startLongitude", d.optDouble("startLongitude", Double.NaN))
+                        .putExtra("vehicle", AppState.session?.first ?: "")
+                        .putExtra("scenario", d.optString("scenario").take(200))
+                        .putExtra("legId", d.optString("legId").take(200))
+                        .putExtra("destination", d.optString("destination").take(200))
+                        .putExtra("waypoints", (d.optJSONArray("waypoints") ?: org.json.JSONArray()).toString())
+                    runCatching { startActivity(intent) }.onFailure { note("\uce74\uce74\uc624 \uc548\ub0b4 \ud654\uba74\uc744 \uc5f4 \uc218 \uc5c6\uc2b5\ub2c8\ub2e4") }
+                }
+            }
             "status" -> startActivity(Intent(this, MainActivity::class.java))
             "logout" -> { AppState.setSession(null); webReady = false }
             else -> Log.w(TAG, "알 수 없는 요청: $type")
@@ -342,6 +405,94 @@ class WebActivity : Activity() {
      * 주행기록 엑셀은 구글 드라이브 Torres/<n호차>/ 에도 올린다.
      * 휴대폰에서 누른 저장은 공유 창도 띄우고, 차량 버튼으로 만든 것은 결과를 차량 화면에 알린다.
      */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        val map = kakaoMap
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val location = IntArray(2)
+            root.getLocationInWindow(location)
+            val x = event.x - location[0]
+            val y = event.y - location[1]
+            // 안내 중에는 웹 지도 도구 버튼을 숨기므로 지도 칸 전체를 카카오 안내 화면이 받는다
+            val toolbarWidth = if (kakaoGuiding) 0f else 64f * resources.displayMetrics.density
+            forwardingMapGesture = map != null && map.visibility == View.VISIBLE &&
+                x >= map.left && x < map.right - toolbarWidth && y >= map.top && y < map.bottom
+        }
+        if (forwardingMapGesture && map != null) {
+            val location = IntArray(2)
+            root.getLocationInWindow(location)
+            val copy = MotionEvent.obtain(event)
+            copy.offsetLocation(-location[0].toFloat() - map.left, -location[1].toFloat() - map.top)
+            val handled = map.dispatchTouchEvent(copy)
+            copy.recycle()
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) forwardingMapGesture = false
+            if (handled) return true
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    fun onKakaoPreview(data: JSONObject) = call("onKakaoPreview", data)
+
+    /** 라이트 테마면 상태 표시줄·내비게이션 바 아이콘을 어둡게 (밝은 화면 위 흰 아이콘은 안 보인다) */
+    @Suppress("DEPRECATION")
+    private fun applySystemBarIcons(light: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(if (light) mask else 0, mask)
+        } else {
+            val flags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+            val v = window.decorView
+            v.systemUiVisibility = if (light) v.systemUiVisibility or flags else v.systemUiVisibility and flags.inv()
+        }
+    }
+
+    private fun isSystemDark(): Boolean =
+        (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+
+    /** 태블릿 다크 모드를 바꿨다 (uiMode 는 configChanges 라 화면을 다시 만들지 않는다) — 웹 '자동' 테마가 따라간다 */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (::web.isInitialized) call("onSystemTheme", JSONObject().put("dark", isSystemDark()))
+    }
+
+    /** 지도 칸 카카오 안내 상태(waiting_gps·searching·started·failed·ended)를 웹에 알린다 */
+    fun onKakaoGuide(data: JSONObject) {
+        kakaoGuiding = data.optString("state") == "started"
+        call("onKakaoGuide", data)
+    }
+
+    private fun updateKakaoMap(d: JSONObject) {
+        if (!debuggable()) return
+        val viewport = d.optDouble("viewport", 0.0)
+        val w = d.optDouble("width", 0.0)
+        val h = d.optDouble("height", 0.0)
+        if (viewport <= 0 || w <= 0 || h <= 0 || web.width <= 0) { kakaoMap?.visibility = View.GONE; return }
+        val ratio = web.width / viewport
+        val left = (d.optDouble("left", 0.0) * ratio).toInt()
+        val top = (d.optDouble("top", 0.0) * ratio).toInt()
+        val width = (w * ratio).toInt().coerceAtMost(web.width)
+        val height = (h * ratio).toInt().coerceAtMost(web.height)
+        if (width <= 0 || height <= 0 || left < 0 || top < 0 || left + width > web.width + 2 || top + height > web.height + 2) return
+        val map = kakaoMap ?: try {
+            val c = Class.forName("$packageName.phone.KakaoEmbeddedMap")
+            (c.getConstructor(Activity::class.java).newInstance(this) as View).also {
+                kakaoMap = it
+                root.addView(it, 0)
+                runCatching { c.getMethod("setDark", Boolean::class.javaPrimitiveType).invoke(it, kakaoDark) }
+            }
+        } catch (error: Exception) { Log.w(TAG, "Kakao map initialization failed", error); return }
+        val previous = map.layoutParams as? FrameLayout.LayoutParams
+        if (previous == null || previous.width != width || previous.height != height || previous.leftMargin != left || previous.topMargin != top) {
+            map.layoutParams = FrameLayout.LayoutParams(width, height).apply { leftMargin = left; topMargin = top }
+        }
+        map.visibility = View.VISIBLE
+        val lat = d.optDouble("latitude", Double.NaN)
+        val lon = d.optDouble("longitude", Double.NaN)
+        if (lat in 33.0..39.5 && lon in 124.0..132.0) runCatching {
+            // 웹이 넘기는 위치(구간 출발지 등)는 현재 위치를 아직 모를 때만 쓴다 — 처음 지도는 현재 위치
+            map.javaClass.getMethod("moveToHint", Double::class.javaPrimitiveType, Double::class.javaPrimitiveType).invoke(map, lat, lon)
+        }
+    }
+
     private fun onSave(d: JSONObject) {
         // 추천 수집 주행 결과(driveresult_*.json)·TMAP 탐색 결과(routecheck_*.json) — 주행기록 엑셀처럼 드라이브 Torres/<n호차>/ 에 올린다.
         // 엑셀 업로드 순서(차량 버튼·기록 초기화)와 섞이지 않게 따로 처리한다 — 기록을 지우지 않고, 공유 창도 띄우지 않는다.

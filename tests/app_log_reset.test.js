@@ -132,7 +132,7 @@ test('새 이름을 아는 APK: 3호차_YYYYMMDD_주행내용.xlsx + tripLog 표
   await app.api.downloadTodayLog();
   const [type, d] = app.posts[0];
   assert.strictEqual(type, 'save');
-  assert.match(d.name, /^2호차_\d{8}_강남ㄹ\.xlsx$/);
+  assert.match(d.name, /^토레스2호차_\d{8}_강남ㄹ\.xlsx$/);
   assert.strictEqual(d.tripLog, true);
   assert.strictEqual(d.resetUpTo, '');
   assert.strictEqual(d.vehicle, '토레스 2호차');
@@ -141,7 +141,7 @@ test('새 이름을 아는 APK: 3호차_YYYYMMDD_주행내용.xlsx + tripLog 표
 test('새 이름을 아는 APK: 자유주행 구역이면 동네 이름, 기록이 없을 때 알림에도 같은 이름', async () => {
   const app = makeApp([], { native: true, named: true, scKey: 'g' });
   await app.api.downloadTodayLog();
-  assert.match(app.posts[0][1].name, /^2호차_\d{8}_삼성동\.xlsx$/);
+  assert.match(app.posts[0][1].name, /^토레스2호차_\d{8}_삼성동\.xlsx$/);
   assert.strictEqual(app.posts[0][1].empty, true);
 });
 

@@ -20,6 +20,7 @@ import android.util.Log
 import com.navapp.auto.AppState
 import com.navapp.auto.R
 import com.navapp.auto.phone.WebActivity
+import com.navapp.auto.phone.KakaoTripRecorder
 
 /**
  * 휴대폰 GPS 로 현재 위치를 1초마다 받는 포그라운드 서비스 (type=location).
@@ -63,6 +64,7 @@ class LocationService : Service(), LocationListener {
             stopSelf()
             return START_NOT_STICKY
         }
+        runCatching { KakaoTripRecorder.recordEvent(this, "location_service_started") }.onFailure { KakaoTripRecorder.reportFailure(it) }
         startUpdates()
         return START_STICKY
     }
@@ -80,12 +82,19 @@ class LocationService : Service(), LocationListener {
         }
     }
 
-    override fun onLocationChanged(location: Location) = AppState.onLocation(location)
+    override fun onLocationChanged(location: Location) {
+        AppState.onLocation(location)
+        try { KakaoTripRecorder.recordLocation(this, location) }
+        catch (error: Exception) {
+            KakaoTripRecorder.reportFailure(error)
+            getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(recordingError = true))
+        }
+    }
 
     @Deprecated("API 29 미만 호환")
     override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
-    override fun onProviderEnabled(provider: String) {}
-    override fun onProviderDisabled(provider: String) {}
+    override fun onProviderEnabled(provider: String) { runCatching { KakaoTripRecorder.recordEvent(this, "provider_enabled:$provider") }.onFailure { KakaoTripRecorder.reportFailure(it) } }
+    override fun onProviderDisabled(provider: String) { runCatching { KakaoTripRecorder.recordEvent(this, "provider_disabled:$provider") }.onFailure { KakaoTripRecorder.reportFailure(it) } }
 
     override fun onDestroy() {
         lm.removeUpdates(this)
@@ -93,7 +102,7 @@ class LocationService : Service(), LocationListener {
         super.onDestroy()
     }
 
-    private fun notification(): Notification {
+    private fun notification(recordingError: Boolean = false): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "위치 갱신", NotificationManager.IMPORTANCE_LOW)
@@ -106,7 +115,7 @@ class LocationService : Service(), LocationListener {
         )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_my_location)
-            .setContentTitle("수집 경로 표시 중")
+            .setContentTitle(if (recordingError) "\uc8fc\ud589 \uae30\ub85d \uc800\uc7a5 \uc2e4\ud328" else "\uc218\uc9d1 \uacbd\ub85c \ud45c\uc2dc \uc911")
             .setContentText("휴대폰 GPS 로 차량 화면의 현재 위치를 갱신합니다")
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(null, "중지", stop).build())
