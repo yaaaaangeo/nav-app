@@ -61,7 +61,7 @@ function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 
     function getTripEntriesByDate(){ throw new Error('앱에서는 날짜별로 읽지 않는다'); }
     function alert(){ __app.alerts++; }
     const sessionStorage = { getItem(){ return '09:00'; } };
-    const vehicle = '토레스 2호차', user = '홍길동', TRAFFIC_PLACEHOLDER = '(미측정)';
+    const vehicle = '토레스 2호차', user = '홍길동';
     const GNSS_LOG_HEADERS = [];
     const XLSX = { utils: { aoa_to_sheet(a){ __app.aoa = a; return {}; }, book_new(){ return {}; }, book_append_sheet(){} },
                    write(){ return 'QUJD'; } };

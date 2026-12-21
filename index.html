@@ -526,6 +526,10 @@ body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !im
 .mi:active{background:var(--card);}
 .mi .cnt{margin-left:auto;font-size:10px;color:var(--dim);font-weight:800;}
 .mdiv{height:1px;background:var(--line);margin:5px 4px;}
+/* 운전자에게는 꼭 필요한 것만 — 나머지는 관리자 메뉴(버전 표시를 길게 누름) */
+#settings-menu:not(.admin) .adm{display:none !important;}
+#settings-menu.admin #mi-admin-close{display:flex !important;}
+#app-version{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:none;}
 .mmeta{padding:8px 11px 4px;font-size:10px;color:var(--dim);display:flex;align-items:center;justify-content:space-between;gap:6px;}
 
 /* ─────────── 궤적 교대 시간 모달 ─────────── */
@@ -628,33 +632,33 @@ body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !im
 <!-- ══════════ 설정 메뉴 ══════════ -->
 <div id="settings-menu">
   <div class="mi hidden" id="mi-kakao-ext">🌐 외부 브라우저에서 열기</div>
-  <div class="mi" id="mi-simulation">🧪 모의주행 기록 시험</div>
+  <div class="mi adm" id="mi-simulation">🧪 모의주행 기록 시험</div>
   <div class="mi" id="mi-web-drive">☁️ Drive 연결 · 전송 재시도</div>
   <div class="mi" id="mi-web-send-log">📤 현재 주행기록 보내기</div>
-  <div class="mi" id="mi-web-drive-status">🔎 Drive 전송 상태 확인</div>
-  <div class="mi" id="mi-traffic">🚦 교통밀도<span class="cnt" id="traffic-state">미측정</span></div>
-  <div class="mi" id="mi-wakelock">💡 화면 꺼짐 방지<span class="cnt" id="wakelock-state">—</span></div>
+  <div class="mi adm" id="mi-web-drive-status">🔎 Drive 전송 상태 확인</div>
+  <div class="mi adm" id="mi-wakelock">💡 화면 꺼짐 방지<span class="cnt" id="wakelock-state">—</span></div>
   <div class="mi" id="mi-theme">🌓 화면 테마<span class="cnt" id="theme-state">자동</span></div>
+  <div class="mdiv adm"></div>
+  <div class="mi adm" id="mi-export">📤 설정 내보내기</div>
+  <div class="mi adm" id="mi-import">📂 설정 가져오기</div>
+  <div class="mdiv adm"></div>
+  <div class="mi adm" id="mi-waypoint">📍 고정 경유점 사용<span class="cnt" id="wp-state">ON</span></div>
+  <div class="mi adm" id="mi-sector-roads">🛣 구역 내 길 표시<span class="cnt" id="sector-roads-state">ON</span></div>
+  <div class="mi adm" id="mi-trail-retention">⏱ 궤적 교대 시간<span class="cnt" id="trail-retention-state">—</span></div>
+  <div class="mi adm" id="mi-gnss-zones">📡 GNSS 예상 구역<span class="cnt" id="gnss-zone-state">—</span></div>
+  <div class="mi adm hidden" id="mi-app-status">📱 앱 상태 (Android Auto·음성)</div>
+  <div class="mdiv adm"></div>
+  <div class="mi adm" id="mi-route-mgr">📌 주행 경로 관리<span class="cnt" id="route-mgr-state">미확정</span></div>
+  <div class="mi adm" id="mi-edit">✏️ 경로 수정</div>
+  <div class="mi adm" id="mi-export-routes">🗺 경로 내보내기 (routes.json)<span class="cnt" id="edit-count-badge"></span></div>
+  <div class="mi adm" id="mi-reset-edits">↺ 경로 수정 되돌리기</div>
+  <div class="mi adm" id="mi-appkey">🔑 appKey 변경</div>
   <div class="mdiv"></div>
-  <div class="mi" id="mi-export">📤 설정 내보내기</div>
-  <div class="mi" id="mi-import">📂 설정 가져오기</div>
-  <div class="mdiv"></div>
-  <div class="mi" id="mi-waypoint">📍 고정 경유점 사용<span class="cnt" id="wp-state">ON</span></div>
-  <div class="mi" id="mi-sector-roads">🛣 구역 내 길 표시<span class="cnt" id="sector-roads-state">ON</span></div>
-  <div class="mi" id="mi-trail-retention">⏱ 궤적 교대 시간<span class="cnt" id="trail-retention-state">—</span></div>
-  <div class="mi" id="mi-gnss-zones">📡 GNSS 예상 구역<span class="cnt" id="gnss-zone-state">—</span></div>
-  <div class="mi hidden" id="mi-app-status">📱 앱 상태 (Android Auto·음성)</div>
-  <div class="mdiv"></div>
-  <div class="mi" id="mi-route-mgr">📌 주행 경로 관리<span class="cnt" id="route-mgr-state">미확정</span></div>
-  <div class="mi" id="mi-edit">✏️ 경로 수정</div>
-  <div class="mi" id="mi-export-routes">🗺 경로 내보내기 (routes.json)<span class="cnt" id="edit-count-badge"></span></div>
-  <div class="mi" id="mi-reset-edits">↺ 경로 수정 되돌리기</div>
-  <div class="mi" id="mi-appkey">🔑 appKey 변경</div>
-  <div class="mdiv"></div>
+  <div class="mi adm-only hidden" id="mi-admin-close">🔒 관리자 메뉴 닫기</div>
   <div class="mi" id="mi-logout" style="color:var(--danger)">🚪 로그아웃</div>
   <div class="mmeta">
-    <span id="meta-file">가져온 설정: 없음</span>
-    <span id="app-version">v3.0.0</span>
+    <span id="meta-file" class="adm">가져온 설정: 없음</span>
+    <span id="app-version" title="길게 누르면 관리자 메뉴">v3.0.0</span>
   </div>
 </div>
 <input type="file" id="import-input" accept=".json,application/json" class="hidden"/>
@@ -916,7 +920,6 @@ const K = {
   sectorRoads : 'nav3-sector-roads',
   edits       : 'nav3-route-edits',
   headingUp   : 'nav3-heading-up',
-  traffic     : 'nav3-traffic-density',
   sectorTrails    : 'nav3-sector-trails',
   sectorCoverage  : 'nav3-sector-coverage',
   routePackage    : 'nav3-route-package',   // 활성 확정 경로 패키지 (TMAP 경로는 탐색 후 24시간 뒤 만료)
@@ -4064,45 +4067,10 @@ function getLocationLabel(){
   return MAP[loc] || loc || '—';
 }
 
-/* ── 교통 밀도 ──
-   Ver.2는 ITS 도로 흐름 실측으로 판정하지만, ITS를 매번 켜고 연동하는 부담이 커서
-   Ver.3에서는 기록지 서식만 유지하는 placeholder로 둔다.
-   현장에서 눈으로 판단해 골라두면 이후 기록에 그 값이 들어간다. */
-const TRAFFIC_PLACEHOLDER = '(미측정)';
-const TRAFFIC_OPTIONS = [
-  TRAFFIC_PLACEHOLDER,
-  '여유(≤12대/km/차선)',
-  '보통(12~25대/km/차선)',
-  '혼잡(25~45대/km/차선)',
-  '정체(≥45대/km/차선)',
-];
-let trafficDensity = TRAFFIC_PLACEHOLDER;
-
-/** 메뉴에서 누를 때마다 다음 단계로 넘어간다 */
-function cycleTrafficDensity(){
-  const i = TRAFFIC_OPTIONS.indexOf(trafficDensity);
-  trafficDensity = TRAFFIC_OPTIONS[(i + 1) % TRAFFIC_OPTIONS.length];
-  lsSet(K.traffic, trafficDensity);
-  renderTrafficState();
-  renderWakeLockState();
-  saveCheckpoint(true);
-  toast('교통밀도: ' + shortTraffic(trafficDensity), 1600);
-}
-
-/** 메뉴에 짧게 표시할 이름 */
-function shortTraffic(v){
-  return v === TRAFFIC_PLACEHOLDER ? '미측정' : String(v).split('(')[0];
-}
-
 function renderWakeLockState(){
   const el = $('wakelock-state');
   if (!el) return;
   el.textContent = !('wakeLock' in navigator) ? '미지원' : (wakeLock ? 'ON' : 'OFF');
-}
-
-function renderTrafficState(){
-  const el = $('traffic-state');
-  if (el) el.textContent = shortTraffic(trafficDensity);
 }
 
 /* ── 날씨 (Open-Meteo · API 키 불필요, CORS 허용) ──
@@ -4891,7 +4859,7 @@ async function copyCurrentGnssPoint(){
    1초 주기 GPS 스냅샷 기록
    ── 로그인 직후부터 로그아웃까지, 주행 시작/정지와 무관하게 계속 쌓인다.
       번호 / 날짜 / 시각 / GPS위치 / 도로종류 / 날씨 / 시간대 / 장소 /
-      교통밀도 / 차량속도(km/h) / (뒤에 GNSS 수신 불량 예상 구역 열 7개 — gnssZoneLogFields)
+      차량속도(km/h) / (뒤에 GNSS 수신 불량 예상 구역 열 7개 — gnssZoneLogFields)
    ── 측위가 GPS_STALE_MS 넘게 끊기면 좌표 기록을 멈추고, 멈춘 때와 다시 이어진 때를
       'GPS 기록 중단'·'GPS 기록 복구' 행으로 한 번씩 남긴다 (오래된 좌표는 넣지 않는다).
    ══════════════════════════════════════════════════════════════ */
@@ -4983,7 +4951,6 @@ async function logGpsSnapshot(){
     timeOfDay: getTimeOfDay(now),
     place    : getLocationLabel(),
     // ITS 연동 대신 사용자가 골라둔 값. 고르지 않았으면 (미측정) placeholder.
-    trafficDensity: trafficDensity,
     speedKmh : kmh.toFixed(1),
   }, zoneFields);
 
@@ -5142,20 +5109,20 @@ async function downloadTodayLog(options){
 
   const loginTime = sessionStorage.getItem('nav3-login-time') || '';
   const infoRow = ['차량', exportVehicle, '입장시각', loginTime];   // 사람 이름은 남기지 않는다 (Route Viewer 는 A1 '차량'·B1 값만 읽는다)
-  const headers = ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','교통밀도','차량속도(km/h)']
+  const headers = ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','차량속도(km/h)']
     .concat(GNSS_LOG_HEADERS);
 
   const rows = rows0.map((e, i) => {
     if (e.type === 'logout'){
-      return [i + 1, e.date, e.time, e.place || '—', '—', '—', '—', '로그아웃', '—', '—'].concat(gnssLogCols(e));
+      return [i + 1, e.date, e.time, e.place || '—', '—', '—', '—', '로그아웃', '—'].concat(gnssLogCols(e));
     }
     if (e.type === 'gps-lost' || e.type === 'gps-restored'){
       return [i + 1, e.date, e.time, '—', '—', '—', '—',
-              e.type === 'gps-lost' ? 'GPS 기록 중단' : 'GPS 기록 복구', '—', '—'].concat(gnssLogCols(e));
+              e.type === 'gps-lost' ? 'GPS 기록 중단' : 'GPS 기록 복구', '—'].concat(gnssLogCols(e));
     }
     return [i + 1, e.date, e.time, e.pos || '—',
             e.roadType || '—', e.weather || '—', e.timeOfDay || '—',
-            e.place || '—', e.trafficDensity || TRAFFIC_PLACEHOLDER, e.speedKmh || '—'].concat(gnssLogCols(e));
+            e.place || '—', e.speedKmh || '—'].concat(gnssLogCols(e));
   });
 
   const aoa = [infoRow, [], headers].concat(rows);
@@ -5172,7 +5139,7 @@ async function downloadTodayLog(options){
     try {
       const ws = XLSX.utils.aoa_to_sheet(aoa);
       ws['!cols'] = [{wch:6},{wch:12},{wch:10},{wch:20},
-                     {wch:12},{wch:8},{wch:8},{wch:8},{wch:22},{wch:14},
+                     {wch:12},{wch:8},{wch:8},{wch:8},{wch:14},
                      {wch:22},{wch:14},{wch:14},{wch:20},{wch:18},{wch:12},{wch:14}];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, '주행기록');
@@ -5832,7 +5799,6 @@ function toggleSectorRoads(){
   sectorRoadsOn = !sectorRoadsOn;
   lsSet(K.sectorRoads, sectorRoadsOn);
   $('sector-roads-state').textContent = sectorRoadsOn ? 'ON' : 'OFF';
-  renderTrafficState();
   renderWakeLockState();
   renderSectorRoads();
   saveCheckpoint(true);
@@ -10122,7 +10088,6 @@ async function enterApp(){
   $('sector-roads-state').textContent = sectorRoadsOn ? 'ON' : 'OFF';
   renderTrailRetentionState();
   $('btn-headup').classList.toggle('on', headingUp);
-  renderTrafficState();
   renderWakeLockState();
   renderLogCount();
   renderControls();
@@ -10378,7 +10343,6 @@ function bindEvents(){
     else if (b.dataset.rp === 'drive-route') { fetchDriveRoute(Number(b.dataset.leg)); renderDriveRoutesModal(); }
   };
   $('btn-download').onclick = () => { closeMenu(); downloadTodayLog().catch(e => alert(e && e.message || '엑셀 파일을 만들지 못했습니다.')); };
-  $('mi-traffic').onclick = cycleTrafficDensity;   // 연속으로 눌러 고를 수 있게 메뉴를 닫지 않는다
   // 🌓 화면 테마: 자동 → 라이트 → 다크 → 자동 … (메뉴는 열어 둔 채 바로 바뀐다)
   $('mi-theme').onclick = () => {
     const next = { auto: 'light', light: 'dark', dark: 'auto' }[themePref()];
@@ -10458,6 +10422,19 @@ function bindEvents(){
   $('edit-leg-del').onclick = deleteCurrentLeg;
   $('edit-cancel').onclick = () => exitEditMode(false);
   $('edit-save').onclick   = saveRouteEdit;
+  // 🔧 관리자 메뉴 — 메뉴 아래 버전 표시를 1.5초 누르고 있으면 열린다 (이번 실행 동안만, 운전자 화면에는 안 보임)
+  {
+    let admTimer = null;
+    const ver = $('app-version');
+    const cancel = () => { if (admTimer){ clearTimeout(admTimer); admTimer = null; } };
+    ver.addEventListener('pointerdown', () => {
+      cancel();
+      admTimer = setTimeout(() => { admTimer = null; $('settings-menu').classList.add('admin'); toast('🔧 관리자 메뉴를 열었습니다', 2000); }, 1500);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => ver.addEventListener(ev, cancel));
+    ver.addEventListener('contextmenu', e => e.preventDefault());
+    $('mi-admin-close').onclick = () => { $('settings-menu').classList.remove('admin'); closeMenu(); };
+  }
   $('mi-simulation').onclick = () => { closeMenu(); window.open('./simulation.html?v=2', '_blank', 'noopener'); };
   $('mi-appkey').onclick = () => { closeMenu(); showSetup(); };
   $('mi-logout').onclick = () => { if (confirm('로그아웃할까요?')) logout(); };
@@ -10503,8 +10480,7 @@ function closeMenu(){ $('settings-menu').classList.remove('on'); }
       promoteTrailRetentionNext();
     }
   }
-  trafficDensity = lsGet(K.traffic, TRAFFIC_PLACEHOLDER) || TRAFFIC_PLACEHOLDER;
-  if (TRAFFIC_OPTIONS.indexOf(trafficDensity) < 0) trafficDensity = TRAFFIC_PLACEHOLDER;
+  try { localStorage.removeItem('nav3-traffic-density'); } catch (_) {}   // 예전 교통밀도(수동) 값 — 카카오 안내 기록의 실시간 교통 상태로 대신한다
 
   buildVehicleGrid();
   bindEvents();
