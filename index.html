@@ -175,10 +175,11 @@ input,select{font-family:inherit;}
   /* 가로로 돌리면 노치가 좌우로 온다 (세로에서는 0) */
   padding-left:calc(10px + env(safe-area-inset-left));padding-right:calc(10px + env(safe-area-inset-right));
 }
-#hdr-title{font-size:13px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;}
+/* 헤더 줄 — 양·차량·버튼·배지를 모두 같은 높이(32px)·모서리·글자 크기로 맞춘다 */
+#hdr-title{width:32px;height:32px;display:flex;align-items:center;justify-content:center;font-size:20px;line-height:1;flex:0 0 auto;}
 .hdr-badge{
-  padding:3px 8px;border-radius:7px;background:var(--card);border:1px solid var(--line);
-  font-size:11px;font-weight:700;color:var(--sub);white-space:nowrap;
+  height:32px;display:inline-flex;align-items:center;padding:0 10px;border-radius:9px;background:var(--card);border:1px solid var(--line);
+  font-size:12px;font-weight:800;color:var(--sub);white-space:nowrap;flex:0 0 auto;box-sizing:border-box;
 }
 #gps-badge{border-color:transparent;}
 #gps-badge.good{background:rgba(16,185,129,.15);color:var(--t-green);}
@@ -186,6 +187,16 @@ input,select{font-family:inherit;}
 #gps-badge.bad{background:rgba(239,68,68,.15);color:var(--t-red);animation:blink 1.4s infinite;}
 #gps-badge.none{background:rgba(107,113,134,.16);color:var(--dim);animation:blink 1.4s infinite;}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.42}}
+.hdr-btn{
+  height:32px;padding:0 10px;border-radius:9px;background:var(--card);border:1px solid var(--line);
+  display:flex;align-items:center;gap:5px;font-size:12px;font-weight:800;color:var(--txt);white-space:nowrap;flex:0 0 auto;
+}
+.hdr-btn{box-sizing:border-box;}
+.hdr-btn .cnt{font-size:11px;font-weight:800;color:var(--dim);}
+/* 주행기록지 — 보낼 기록이 있으면 파란색 */
+#btn-download.has-data{background:var(--accent);border-color:var(--accent);color:#fff;}
+#btn-download.has-data .cnt{color:rgba(255,255,255,.88);}
+.hdr-btn .cnt:empty{display:none;}
 .hdr-icon{
   width:32px;height:32px;border-radius:9px;background:var(--card);border:1px solid var(--line);
   display:flex;align-items:center;justify-content:center;font-size:15px;flex:0 0 auto;
@@ -372,6 +383,13 @@ body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !im
 .sec{margin-bottom:12px;}
 .sec-t{font-size:11px;font-weight:800;color:var(--dim);letter-spacing:.06em;margin-bottom:7px;}
 .card{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:12px;}
+#cp-card{border-color:rgba(139,92,246,.55);background:rgba(139,92,246,.10);}
+#cp-card.live{border-color:rgba(16,185,129,.55);background:rgba(16,185,129,.10);}
+#cp-card .cp-t{font-size:13px;font-weight:800;margin-bottom:4px;}
+#cp-card .cp-code{font-family:ui-monospace,Consolas,monospace;font-weight:800;color:var(--t-violet2);}
+#cp-card .cp-d{font-size:11.5px;color:var(--sub);line-height:1.5;}
+#cp-card .cp-warn{font-size:11.5px;color:var(--t-amber);font-weight:700;margin-top:4px;}
+#cp-card button{margin-top:8px;width:100%;}
 
 .chips{display:flex;gap:6px;flex-wrap:wrap;}
 .chip{
@@ -614,7 +632,6 @@ body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !im
   <div class="mi" id="mi-web-drive">☁️ Drive 연결 · 전송 재시도</div>
   <div class="mi" id="mi-web-send-log">📤 현재 주행기록 보내기</div>
   <div class="mi" id="mi-web-drive-status">🔎 Drive 전송 상태 확인</div>
-  <div class="mi" id="mi-download">📥 주행기록지 (엑셀)<span class="cnt" id="log-count"></span></div>
   <div class="mi" id="mi-traffic">🚦 교통밀도<span class="cnt" id="traffic-state">미측정</span></div>
   <div class="mi" id="mi-wakelock">💡 화면 꺼짐 방지<span class="cnt" id="wakelock-state">—</span></div>
   <div class="mi" id="mi-theme">🌓 화면 테마<span class="cnt" id="theme-state">자동</span></div>
@@ -650,6 +667,8 @@ body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !im
   <div id="hdr">
     <div id="hdr-title">🐑</div>
     <span class="hdr-badge" id="badge-vehicle">—</span>
+    <button class="hdr-btn hidden" id="btn-drive-routes" title="드라이브에서 추천 경로 받기">☁️ 추천 경로</button>
+    <button class="hdr-btn" id="btn-download" title="주행기록지 (엑셀) 받기">📥 주행기록지<span class="cnt" id="log-count"></span></button>
     <div class="spacer"></div>
     <span class="hdr-badge" id="pkg-badge" style="display:none" title="확정 경로 — 검증 코드"></span>
     <span class="hdr-badge" id="gps-badge">GPS 대기</span>
@@ -736,8 +755,9 @@ body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !im
         <button class="panel-fold" id="panel-fold" type="button" aria-controls="panel-body" aria-expanded="true" title="접기">▲</button>
       </div>
       <div id="panel-body">
+      <div class="sec hidden" id="cp-card-sec"><div class="card" id="cp-card"></div></div>
       <div class="sec">
-        <div class="sec-t">지역</div>
+        <div class="sec-t" id="loc-title">지역</div>
         <div class="chips" id="loc-chips"></div>
       </div>
 
@@ -791,6 +811,12 @@ body.kakao-guiding #map-tools, body.kakao-guiding #turn-overlay{display:none !im
 <div id="toast"></div>
 
 <!-- 주행 경로 관리 — 지도가 보이도록 아래쪽 시트로 띄운다 (비교 선을 지도에서 본다) -->
+<div id="drive-routes-modal" class="modal-overlay">
+  <div class="modal-box">
+    <div class="rp-head"><div class="modal-title">☁️ 추천 경로 받기</div><button class="ctl" id="drive-routes-close">닫기</button></div>
+    <div id="drive-routes-body"></div>
+  </div>
+</div>
 <div id="route-mgr-modal" class="modal-overlay">
   <div class="modal-box">
     <div class="rp-head"><div class="modal-title">📌 주행 경로 관리</div><button class="ctl" id="route-mgr-close">닫기</button></div>
@@ -1755,6 +1781,10 @@ if (APP_MODE){
       const status = $('kakao-route-status');
       status.classList.remove('hidden');
       if (data.pending) { status.textContent = '\uce74\uce74\uc624 \uacbd\ub85c \ud0d0\uc0c9 \uc911...'; return; }
+      if (data.reason === 'quota') {   // 과금 막이 — 오늘 카카오 경로 요청 한도에 닿았다
+        status.textContent = data.message || '오늘 카카오 경로 요청 한도에 닿았습니다.';
+        request.ok = false; return;
+      }
       if (!data.ok || !Array.isArray(data.coordinates) || data.coordinates.length < 2) {
         status.textContent = '\uce74\uce74\uc624 \uacbd\ub85c \ud0d0\uc0c9 \uc2e4\ud328: \uacbd\uc720\uc810\uacfc \uc5f0\uacb0 \uc0c1\ud0dc\ub97c \ud655\uc778\ud558\uc138\uc694.';
         request.ok = false; return;
@@ -1772,10 +1802,13 @@ if (APP_MODE){
     },
     /** 태블릿의 다크 모드 설정이 바뀌었다 — '자동'이면 따라 바꾼다 */
     onSystemTheme(){ if (themePref() === 'auto') applyTheme(); },
+    /** 카카오 안내 기록 시트가 다 만들어졌다 — kakaoTripSheets() 가 받아 간다 */
+    onKakaoTripSheets(){ const w = kakaoSheetsWaiter; kakaoSheetsWaiter = null; if (w) w(); },
     /** 지도 칸 카카오 안내 상태 — waiting_gps · searching · started · failed · ended */
     onKakaoGuide(json){
       const d = JSON.parse(json);
       kakaoGuideState = d.state || '';
+      renderLogCount();   // 안내가 시작·끝나면 카카오 안내 기록 수가 바뀐다
       const status = $('kakao-route-status');
       if (d.message){ status.classList.remove('hidden'); status.textContent = d.message; }
       document.body.classList.toggle('kakao-guiding', kakaoGuideState === 'started');
@@ -1832,12 +1865,21 @@ if (APP_MODE){
     onVoice(json){ ttsOn = !!JSON.parse(json).on; renderTts(); },
     onNote(json){ const d = JSON.parse(json); if (d.text) toast(d.text, d.ms || 3000); },
     /** 카카오톡·Quick Share·파일 앱에서 확정 경로 파일을 이 앱으로 열었다 — 미리보기를 띄운다 (적용은 확인 후) */
+    /** 추천 계획 방문 경로 (카카오) 결과 */
+    onKakaoRoute(json){ onKakaoRouteResult(JSON.parse(json)); },
+    /** 📣 관리자 알림(적용 기록) 결과 */
+    onRouteAppliedNotice(json){ onRouteAppliedNoticeResult(JSON.parse(json)); },
+    /** ☁️ 드라이브 추천 경로 목록(또는 받기 실패) */
+    onDriveRoutes(json){ onDriveRoutesResult(JSON.parse(json)); },
     onRoutePackageFile(json){
       const d = JSON.parse(json);
+      if (driveRoutes.busy) driveRoutes = { busy: false, files: driveRoutes.files, message: '' };
+      closeDriveRoutes();
       receiveRoutePackageText(d.text, d.name);
     },
     async onTripLogSaved(json){
       const d=JSON.parse(json), ids=pendingTripExports.get(d.exportId);
+      setTimeout(renderLogCount, 1500);   // 카카오 안내 기록은 앱이 저장 직후 '보낸 것'으로 옮긴다
       if(!ids)return;
       pendingTripExports.delete(d.exportId);
       await confirmAndDeleteExportedTrip(ids);
@@ -4957,7 +4999,11 @@ async function logGpsSnapshot(){
    ══════════════════════════════════════════════════════════════ */
 function renderLogCount(){
   countAllTripEntries().then(n => {
-    $('log-count').textContent = n ? n + '건' : '';
+    // 카카오 안내 기록도 같은 엑셀(카카오 시트)로 보낸다 — GPS 기록이 없어도 안내 기록이 있으면 보낼 것이 있다
+    let k = 0;
+    try { if (APP_MODE && typeof NAV_APP !== 'undefined' && NAV_APP && typeof NAV_APP.kakaoTripPending === 'function') k = Number(NAV_APP.kakaoTripPending()) || 0; } catch (_) {}
+    $('log-count').textContent = [n ? n + '건' : '', k ? '카카오 ' + k + '회' : ''].filter(Boolean).join(' · ');
+    $('btn-download').classList.toggle('has-data', n > 0 || k > 0);   // 보낼 기록이 있으면 파란색
   }).catch(() => {});
 }
 
@@ -5081,7 +5127,11 @@ async function downloadTodayLog(options){
       .sort((a, b) => (String(a.date || '') + String(a.time || '')).localeCompare(String(b.date || '') + String(b.time || '')));
   }
 
-  if (!rows0.length){
+  // 카카오 안내 기록 — 같은 엑셀 파일의 다른 시트로 넣는다 (앱 안, 카카오 시험 버전)
+  if (APP_MODE && typeof NAV_APP !== 'undefined' && NAV_APP && typeof NAV_APP.kakaoTripSheetsStart === 'function') toast('카카오 안내 기록을 정리하고 있습니다…', 4000);
+  const kakao = APP_MODE && typeof kakaoTripSheets === 'function' ? await kakaoTripSheets() : null;
+
+  if (!rows0.length && !kakao){
     if (APP_MODE){ appPost('save', { empty: true, name: tripLogFileName('xlsx') }); return; }
     alert('저장된 주행 데이터가 아직 없습니다.\n' +
           '(로그인 후 1초마다 자동으로 GPS 위치가 기록됩니다)\n\n' +
@@ -5126,6 +5176,7 @@ async function downloadTodayLog(options){
                      {wch:22},{wch:14},{wch:14},{wch:20},{wch:18},{wch:12},{wch:14}];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, '주행기록');
+      if (kakao) appendKakaoSheets(wb, kakao);
       if (APP_MODE){
         // tripLog: 이름과 상관없이 주행기록이라고 앱에 알린다 — 드라이브 업로드·초기화 대상
         const manual=!(options&&options.preserve);
@@ -5134,7 +5185,8 @@ async function downloadTodayLog(options){
         appSave(tripLogFileName('xlsx'),
                 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                 XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }),
-                { resetUpTo: '', confirmExportId: exportId, vehicle: vehicle, tripLog: true });
+                { resetUpTo: '', confirmExportId: exportId, vehicle: vehicle, tripLog: true,
+                  kakaoSessions: kakao ? kakao.sessions : [] });
         return;
       }
       if (options && options.webQueueId && typeof WebDrive !== 'undefined') {
@@ -5151,6 +5203,46 @@ async function downloadTodayLog(options){
   }
   if (typeof xlsxLoading !== 'undefined') xlsxLoading = null;
   throw new Error('엑셀 기능을 불러오지 못했습니다. 인터넷 연결을 확인한 후 다시 시도해 주세요. 기록은 기기에 남아 있습니다.');
+}
+
+/** 앱이 만든 카카오 안내 기록 시트 { sessions, sheets:[{name, cols, rows}] } — 없거나 못 읽으면 null.
+ *  기록이 길면 앱이 만드는 데 몇 초 걸린다 — 화면이 멈추지 않게 앱이 따로 만들고 다 되면 알려 준다. */
+const KAKAO_SHEETS_TIMEOUT_MS = 180000;
+let kakaoSheetsWaiter = null;
+function kakaoTripSheets(){
+  return new Promise(resolve => {
+    try {
+      if (!NAV_APP || typeof NAV_APP.kakaoTripSheetsStart !== 'function') return resolve(null);
+      const timer = setTimeout(() => { kakaoSheetsWaiter = null; resolve(null); }, KAKAO_SHEETS_TIMEOUT_MS);
+      kakaoSheetsWaiter = () => { clearTimeout(timer); resolve(parseKakaoSheets(NAV_APP.kakaoTripSheetsTake())); };
+      NAV_APP.kakaoTripSheetsStart();
+    } catch (e){
+      console.warn('카카오 안내 기록을 읽지 못했습니다:', e);
+      resolve(null);
+    }
+  });
+}
+function parseKakaoSheets(text){
+  try {
+    if (!text) return null;
+    const d = JSON.parse(text);
+    return d && Array.isArray(d.sheets) && d.sheets.some(sh => (sh.rows || []).length > 1) ? d : null;
+  } catch (e){
+    console.warn('카카오 안내 기록을 읽지 못했습니다:', e);
+    return null;
+  }
+}
+
+/** 카카오 안내 기록 시트를 덧붙인다 — 내용이 있는 시트만 (머리글만 있는 시트는 넣지 않는다) */
+function appendKakaoSheets(wb, kakao){
+  if (!kakao) return;
+  kakao.sheets.forEach(sh => {
+    const rows = sh.rows || [];
+    if (rows.length < 2) return;
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    if (Array.isArray(sh.cols)) ws['!cols'] = sh.cols.map(w => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, String(sh.name || '카카오').slice(0, 31));
+  });
 }
 
 function downloadBlob(text, filename, type){
@@ -7341,8 +7433,8 @@ function buildRoutePackage(o){
       legKind      : x.planLink ? x.planLink.legKind : undefined,
       mustPassCheck: x.planLink ? x.planLink.mustPassCheck : undefined,   // 보낸 쪽 검증 결과 — 받는 쪽은 참고로만 (verifyPlanPackage 로 다시 판정)
       mustPass     : x.planLink && x.planLink.mustPass ? x.planLink.mustPass : undefined,
-      fetchedAt   : x.source === 'tmap' ? x.fetchedAt : null,
-      request     : x.source === 'tmap' ? cleanRouteRequest(x.request) : null,
+      fetchedAt   : x.source === 'tmap' || x.source === 'kakao' ? x.fetchedAt : null,
+      request     : x.source === 'tmap' || x.source === 'kakao' ? cleanRouteRequest(x.request) : null,
       route: {
         coords  : coords,
         steps   : (r.steps || []).map(st => ({
@@ -7357,9 +7449,12 @@ function buildRoutePackage(o){
       },
     };
   });
-  const tmapTimes = legsOut.filter(l => l.source === 'tmap').map(l => Date.parse(l.fetchedAt));
+  // 탐색한 경로(TMAP·카카오)는 탐색 후 24시간 안에 만료 — 길 안내 업체 경로를 오래 보관하지 않는다
+  const liveLegs = legsOut.filter(l => l.source === 'tmap' || l.source === 'kakao');
+  const tmapTimes = liveLegs.map(l => Date.parse(l.fetchedAt));
   const expires = tmapTimes.length ? Math.min.apply(null, tmapTimes) + TMAP_ROUTE_RETENTION_MS
                                    : now.getTime() + FIXED_PKG_RETENTION_MS;
+  const liveSources = Array.from(new Set(liveLegs.map(l => l.source)));
   const body = {
     format          : ROUTE_PKG_FORMAT,
     schemaVersion   : ROUTE_PKG_SCHEMA,
@@ -7374,7 +7469,7 @@ function buildRoutePackage(o){
     createdAt       : now.toISOString(),
     lockedAt        : now.toISOString(),
     expiresAt       : new Date(expires).toISOString(),
-    source          : tmapTimes.length === legsOut.length ? 'tmap' : tmapTimes.length ? 'mixed' : 'fixed',
+    source          : liveLegs.length === legsOut.length && liveSources.length === 1 ? liveSources[0] : liveLegs.length ? 'mixed' : 'fixed',
     app             : APP_VER,
     lockedBy        : String(o.lockedBy || '').slice(0, 40),   // 차량 이름만 (사람 이름은 넣지 않는다)
     legs            : legsOut,
@@ -7446,8 +7541,8 @@ function validateRoutePackage(input, now){
     ['start', 'end'].forEach(k => {
       if (!l[k] || !rpInBounds(l[k].lat, l[k].lng)) errors.push(at + ': ' + k + ' 좌표가 틀렸습니다');
     });
-    if (l.source !== 'tmap' && l.source !== 'fixed') errors.push(at + ': source 가 틀렸습니다');
-    if (l.source === 'tmap'){
+    if (l.source !== 'tmap' && l.source !== 'kakao' && l.source !== 'fixed') errors.push(at + ': source 가 틀렸습니다');
+    if (l.source === 'tmap' || l.source === 'kakao'){
       if (!time(l.fetchedAt)) errors.push(at + ': TMAP 탐색 시각이 없습니다');
       else tmapTimes.push(Date.parse(l.fetchedAt));
     }
@@ -7927,6 +8022,7 @@ function draftLegStatusHtml(d, item, i){
 }
 
 function renderRouteManager(){
+  try { renderPlanCard(); } catch (_) {}   // 옆 화면 계획 카드도 같이 (탐색 진행·결과)
   const box = $('route-mgr-body');
   if (!box || !$('route-mgr-modal').classList.contains('on')) return;
   let html = '';
@@ -7947,6 +8043,13 @@ function renderRouteManager(){
     box.innerHTML = html;
     return;
   }
+  // 추천 계획을 받았거나 계획으로 만든 경로로 주행 중이면 — 주행자 화면: 계획 내용과 '다른 계획 받기'만 (내보내기·새 버전·확정 해제·파일 불러오기 없음)
+  if (CP_STATE || (ACTIVE_PKG && ACTIVE_PKG.pkg && ACTIVE_PKG.pkg.plan)){
+    html += renderDriveResultSection(true) + renderCollectionPlanSection();
+    if (driveRoutesAvailable()) html += '<div class="modal-actions"><button class="ctl" data-rp="other-plan"' + (routeMgrBusy ? ' disabled' : '') + '>☁️ 다른 계획 받기</button></div>';
+    box.innerHTML = html;
+    return;
+  }
   if (ACTIVE_PKG){
     html += '<div class="rp-sec">🔒 확정 경로 (잠김)</div>' + routeSummaryHtml(routePackageSummary(ACTIVE_PKG.pkg, ACTIVE_PKG.hash), ACTIVE_PKG.pkg.title || '') +
       '<div class="modal-desc">이 경로는 바뀌지 않습니다. GPS 가 벗어나도 다시 탐색하지 않고 이탈만 알립니다. 바꾸려면 새 버전을 만드세요.</div>' +
@@ -7955,25 +8058,133 @@ function renderRouteManager(){
       '<div class="modal-actions"><button class="ctl" data-rp="newver">✏️ 새 버전 만들기</button>' +
       '<button class="ctl" data-rp="unlock">확정 해제</button></div>';
   } else {
-    html += '<div class="modal-desc">확정된 경로가 없습니다. 아래에서 TMAP 경로를 확인해 확정하거나, 보조자가 보낸 파일을 불러오세요.</div>';
+    html += '<div class="modal-desc">확정된 경로가 없습니다. ☁️ 추천 경로에서 관리자가 보낸 계획을 받으세요.</div>';
   }
   html += renderDriveResultSection() + renderCollectionPlanSection();
   const d = ensureRouteDraft();
   const list = draftLegList(d);
-  html += '<div class="rp-sec">🧭 확정 준비' + (d.parent ? ' — v' + (d.parent.routeVersion + 1) + ' 새 버전' : '') + '</div>';
-  html += '<div class="modal-desc">묶음: ' + (d.basket.length ? esc(d.basket.join(' → ')) : '비어 있음') + '</div>';
-  html += '<div class="modal-actions"><button class="ctl" data-rp="add">➕ 지금 시나리오 추가</button>' +
-          '<button class="ctl" data-rp="clear">묶음 비우기</button></div>';
-  if (list.length){
-    html += '<div class="rp-legs">' + list.map((it, i) => draftLegStatusHtml(d, it, i)).join('') + '</div>';
-    html += '<div class="modal-actions"><button class="ctl" data-rp="search-all"' + (routeMgrBusy ? ' disabled' : '') + '>' +
-            (routeMgrBusy ? '탐색 중…' : '🔎 TMAP 으로 전체 탐색') + '</button>' +
-            '<button class="ctl primary" data-rp="lock">🔒 경로 확정</button></div>';
+  // 추천 수집 계획을 받아 둔 동안에는 직접 경로를 묶는 '확정 준비'를 숨긴다 — 주행자는 계획대로만 달린다
+  if (!CP_STATE){
+    html += '<div class="rp-sec">🧭 확정 준비' + (d.parent ? ' — v' + (d.parent.routeVersion + 1) + ' 새 버전' : '') + '</div>';
+    html += '<div class="modal-desc">묶음: ' + (d.basket.length ? esc(d.basket.join(' → ')) : '비어 있음') + '</div>';
+    html += '<div class="modal-actions"><button class="ctl" data-rp="add">➕ 지금 시나리오 추가</button>' +
+            '<button class="ctl" data-rp="clear">묶음 비우기</button></div>';
+    if (list.length){
+      html += '<div class="rp-legs">' + list.map((it, i) => draftLegStatusHtml(d, it, i)).join('') + '</div>';
+      html += '<div class="modal-actions"><button class="ctl" data-rp="search-all"' + (routeMgrBusy ? ' disabled' : '') + '>' +
+              (routeMgrBusy ? '탐색 중…' : '🔎 TMAP 으로 전체 탐색') + '</button>' +
+              '<button class="ctl primary" data-rp="lock">🔒 경로 확정</button></div>';
+    }
   }
   html += '<div class="rp-sec">📂 확정 경로 · 수집 계획 불러오기</div>' +
-          '<div class="modal-actions"><button class="ctl" data-rp="import">파일에서 불러오기</button></div>' +
+          '<div class="modal-actions"><button class="ctl" data-rp="import">파일에서 불러오기</button>' +
+          (driveRoutesAvailable() ? '<button class="ctl" data-rp="drive-routes"' + (driveRoutes.busy ? ' disabled' : '') + '>' +
+            (driveRoutes.busy ? '드라이브 확인 중…' : '☁️ 드라이브에서 받기') + '</button>' : '') + '</div>' +
+          renderDriveRoutesList() +
           '<div class="modal-desc">보조자가 보낸 확정 경로(route_*.json)나 Route Viewer 수집 계획(collectionplan_*.json)을 엽니다.</div>';
   box.innerHTML = html;
+}
+
+/* 📣 관리자 알림 — 수집 계획·확정 경로를 이 태블릿에 적용하면 드라이브(<n>호차/1. 추천 시나리오)에 적용 기록을 남긴다.
+   관리자 PC 의 Route Viewer 가 그 파일을 보고 윈도우 알림을 띄운다. 못 보내면(네트워크) 기억해 두었다가 다음 입장 때 다시 보낸다. */
+const ROUTE_APPLIED_KEY = 'nav-route-applied-pending-v1';
+const routeAppliedInFlight = new Set();
+function routeAppliedPending(){
+  try { const v = JSON.parse(localStorage.getItem(ROUTE_APPLIED_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch (_) { return []; }
+}
+function saveRouteAppliedPending(list){ try { localStorage.setItem(ROUTE_APPLIED_KEY, JSON.stringify(list.slice(-50))); } catch (_) {} }
+function noticeRouteApplied(kind, info){
+  if (!APP_MODE || typeof NAV_APP === 'undefined' || !NAV_APP || typeof NAV_APP.routeAppliedNotice !== 'function') return;
+  const n = Object.assign({ format: 'nav-app-route-applied', schemaVersion: 1,
+    noticeId: 'ra-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+    kind, vehicle, appliedAt: new Date().toISOString() }, info);
+  saveRouteAppliedPending(routeAppliedPending().concat([n]));
+  flushRouteAppliedNotices();
+}
+function flushRouteAppliedNotices(){
+  if (!APP_MODE || typeof NAV_APP === 'undefined' || !NAV_APP || typeof NAV_APP.routeAppliedNotice !== 'function') return;
+  routeAppliedPending().forEach(n => {
+    if (routeAppliedInFlight.has(n.noticeId)) return;
+    routeAppliedInFlight.add(n.noticeId);
+    if (!NAV_APP.routeAppliedNotice(JSON.stringify(n))) routeAppliedInFlight.delete(n.noticeId);
+  });
+}
+function onRouteAppliedNoticeResult(d){
+  routeAppliedInFlight.delete(d.noticeId);
+  if (d.ok){
+    saveRouteAppliedPending(routeAppliedPending().filter(n => n.noticeId !== d.noticeId));
+    toast('📣 관리자에게 적용 사실을 알렸습니다', 2600);
+  } else toast('관리자 알림을 보내지 못했습니다 — 다음 입장 때 다시 보냅니다', 3600);
+}
+
+/* ☁️ 드라이브의 추천 경로 — Route Viewer 가 올린 수집 계획(<차종 폴더>/nav-app-plans)과 <차종 폴더>/<n>호차 의 경로 파일 */
+let driveRoutes = { busy: false, files: null, message: '' };
+function driveRoutesAvailable(){
+  return APP_MODE && typeof NAV_APP !== 'undefined' && NAV_APP && typeof NAV_APP.driveRoutesList === 'function';
+}
+function requestDriveRoutes(){
+  if (!driveRoutesAvailable() || driveRoutes.busy) return;
+  if (!vehicle){ alert('차량을 고르고 입장해야 드라이브의 추천 경로를 볼 수 있습니다'); return; }
+  driveRoutes = { busy: true, files: driveRoutes.files, message: '' };
+  if (!NAV_APP.driveRoutesList(vehicle)) driveRoutes = { busy: false, files: null, message: '차량을 알 수 없습니다 — 다시 입장해 주세요' };
+}
+function fetchDriveRoute(i){
+  const f = driveRoutes.files && driveRoutes.files[i];
+  if (!f || driveRoutes.busy) return;
+  driveRoutes = { busy: true, files: driveRoutes.files, message: f.name + ' 받는 중…' };
+  if (!NAV_APP.driveRouteFetch(f.id, f.name)) driveRoutes.busy = false;
+}
+function onDriveRoutesResult(d){
+  if (d && d.ok) driveRoutes = { busy: false, files: Array.isArray(d.files) ? d.files : [], message: '' };
+  else driveRoutes = { busy: false, files: driveRoutes.files, message: (d && d.message) || '드라이브 확인에 실패했습니다' };
+  refreshDriveRoutesViews();
+}
+function refreshDriveRoutesViews(){
+  if ($('drive-routes-modal').classList.contains('on')) renderDriveRoutesModal();
+  if ($('route-mgr-modal').classList.contains('on') && !routeImportPreview) renderRouteManager();
+}
+/** 헤더 ☁️ 추천 경로 — 열면 바로 드라이브를 확인한다 */
+function openDriveRoutes(){
+  $('drive-routes-modal').classList.add('on');
+  requestDriveRoutes();
+  renderDriveRoutesModal();
+}
+function numberFolderOf(v){ const m = String(v || '').replace(/\s+/g, '').match(/(\d+호차)/); return m ? m[1] : String(v || ''); }
+function closeDriveRoutes(){ $('drive-routes-modal').classList.remove('on'); }
+function renderDriveRoutesModal(){
+  $('drive-routes-body').innerHTML =
+    '<div class="modal-desc">' + esc(vehicle || '') + ' — 드라이브의 \'' + esc(numberFolderOf(vehicle)) + '/1. 추천 시나리오\' 폴더(와 Route Viewer 의 nav-app-plans)에 있는 수집 계획·확정 경로를 최신 순으로 보여 줍니다. 고르면 미리보기에서 확인한 뒤 적용합니다.</div>' +
+    '<div class="modal-actions"><button class="ctl" data-dr="refresh"' + (driveRoutes.busy ? ' disabled' : '') + '>' +
+      (driveRoutes.busy ? '드라이브 확인 중…' : '🔄 다시 확인') + '</button></div>' +
+    renderDriveRoutesList();
+}
+function renderDriveRoutesList(){
+  let h = '';
+  if (driveRoutes.message) h += '<div class="modal-desc">' + esc(driveRoutes.message) + '</div>';
+  if (driveRoutes.files){
+    if (!driveRoutes.files.length) h += '<div class="modal-desc">드라이브에 받을 추천 경로가 없습니다 (' + esc(vehicle) + ')</div>';
+    else {
+      // 수집 계획은 계획 날짜로 나눈다 — 오늘 계획만 고를 수 있다 (파일 이름·올린 시각으로는 알아볼 수 없다)
+      const today = kstParts().dateKey;
+      const live = (typeof drPkgPlanLink === 'function' && drPkgPlanLink()) || null;
+      const isLive = (pl) => !!(live && pl && live.planId === pl.planId && live.planVersion === pl.planVersion);
+      const rows = driveRoutes.files.slice(0, 30).map((f, i) => ({ f, i, old: !!(f.plan && f.plan.planDate && f.plan.planDate !== today) }));
+      const btn = (r) => {
+        const f = r.f, pl = f.plan;
+        const title = pl
+          ? '🎯 ' + esc(pl.planDate) + (pl.planDate === today ? ' (오늘)' : '') + ' · ' + esc(pl.region || '') + ' · ' + (pl.items || 0) + '구간 · v' + esc(pl.planVersion) + (isLive(pl) ? ' <span class="rp-ok">✔ 지금 주행 중</span>' : '')
+          : (/^collectionplan_/i.test(f.name) ? '🎯 ' : '🧭 ') + esc(f.name);
+        return '<button class="ctl" style="display:block;width:100%;text-align:left;margin:4px 0' + (r.old ? ';opacity:.45' : '') + '" data-rp="drive-route" data-leg="' + r.i + '"' +
+          (driveRoutes.busy || r.old ? ' disabled' : '') + '>' + title +
+          '<div class="rp-sub">' + (pl && pl.policyName ? esc(pl.policyName) + ' · ' : '') + (r.old ? '지난 날짜 계획 — 쓸 수 없음' : esc(f.folder || '') + (f.modifiedTime ? ' · 올림 ' + esc(fmtKstTime(f.modifiedTime)) : '')) + '</div></button>';
+      };
+      const cur = rows.filter(r => !r.old), old = rows.filter(r => r.old);
+      if (!cur.length) h += '<div class="modal-desc rp-warn">오늘(' + today + ') 계획이 없습니다 — 관리자에게 오늘 계획을 요청하세요.</div>';
+      h += '<div class="rp-legs">' + cur.map(btn).join('') + '</div>';
+      if (old.length) h += '<div class="modal-desc">지난 날짜 계획 ' + old.length + '개 (쓸 수 없음)</div><div class="rp-legs">' + old.map(btn).join('') + '</div>';
+    }
+  }
+  return h;
 }
 
 function openRouteManager(keepPreview){
@@ -8040,8 +8251,11 @@ function showRouteCompare(legId){
 
 async function onRouteManagerAction(act, legId){
   const d = ensureRouteDraft();
-  if (['search-all', 'search', 'lock', 'newver', 'unlock', 'import-apply', 'cp-search', 'cp-research', 'cp-lock', 'cp-import-apply', 'cp-clear'].includes(act) && isPlaying){
-    toast('주행 중에는 경로를 바꿀 수 없습니다 — ⏸ 정지한 뒤 하세요', 2600); return;
+  if (['search-all', 'search', 'lock', 'newver', 'unlock', 'import-apply', 'cp-search', 'cp-research', 'cp-retry-failed', 'cp-lock', 'cp-use', 'cp-import-apply', 'cp-clear'].includes(act) && isPlaying){
+    // 안내(toast)는 창 뒤에 가려 안 보인다 — 창 위에서 바로 묻고, 원하면 일시정지한 뒤 이어서 한다
+    if (!confirm('주행 중에는 경로를 바꿀 수 없습니다.\n⏸ 일시정지하고 진행할까요?')) return;
+    togglePlay();
+    if (isPlaying){ alert('일시정지하지 못했습니다 — ⏸ 일시정지를 누른 뒤 다시 하세요'); return; }
   }
   switch (act){
     case 'add': {
@@ -8088,12 +8302,26 @@ async function onRouteManagerAction(act, legId){
       if (!confirm('확정 경로를 해제할까요? 고정경로·TMAP 실시간 방식으로 돌아갑니다.')) break;
       deactivateRoutePackage('확정 경로를 해제했습니다'); break;
     case 'import': $('route-pkg-input').click(); return;
+    case 'drive-routes': requestDriveRoutes(); break;
+    case 'drive-route': fetchDriveRoute(Number(legId)); break;   // 받으면 onRoutePackageFile 로 미리보기
     case 'import-cancel': routeImportPreview = null; break;
     // 🎯 추천 수집 주행
     case 'cp-import-cancel': cpImportPreview = null; break;
-    case 'cp-import-apply':
-      if (cpImportPreview && cpImportPreview.action.action === 'replace' && !confirm(cpImportPreview.action.message)) break;
-      cpApplyImport(); break;
+    case 'cp-close': cpImportPreview = null; closeRouteManager(); return;
+    case 'other-plan':
+      cpImportPreview = null; closeRouteManager(); openDriveRoutes(); return;
+    case 'cp-renotify': {
+      const pv = cpImportPreview;
+      if (!pv) break;
+      const pl = pv.v.plan;
+      noticeRouteApplied('plan', { planId: pl.planId, planVersion: pl.planVersion, code: pv.v.code, hash: pv.v.hash,
+        region: pl.region || '', planDate: pl.planDate || '', policyName: (pl.policy && pl.policy.policyName) || '',
+        items: pl.items.map(it => it.title || it.segmentId), fileName: pv.name || '', resent: true });
+      cpImportPreview = null;
+      break;
+    }
+    case 'cp-import-apply': cpApplyImport(); break;
+    case 'cp-use': await cpUsePlan(); break;
     case 'cp-up': case 'cp-down': if (CP_STATE) cpMove(legId, act === 'cp-up' ? -1 : 1); break;
     case 'cp-skip': if (CP_STATE) cpToggleSkip(legId); break;
     case 'cp-skipdir': { if (!CP_STATE) break; const [iid, dir] = String(legId).split('|'); cpToggleSkipDir(iid, dir); break; }
@@ -8108,12 +8336,28 @@ async function onRouteManagerAction(act, legId){
     case 'cp-clear':
       if (!confirm('수집 계획을 지울까요? (확정한 경로는 그대로 둡니다)')) break;
       CP_STATE = null; lsSet(K.collectionPlan, null); clearRouteCompare(); break;
+    case 'cp-retry-failed': {
+      // 실패한 방문만 다시 부른다 (통과한 방문은 그대로) — 그래도 안 되면 관리자에게 다시 알린다
+      if (!appKey && cpRouteSource() === 'tmap'){ toast('TMAP appKey 가 없습니다', 2400); break; }
+      if (!CP_STATE) break;
+      const rd0 = cpReadiness(CP_STATE);
+      const failedIds = Array.from(new Set(rd0.unverified.concat(rd0.blocked, rd0.missing)));
+      routeMgrBusy = true; renderRouteManager();
+      try {
+        for (const id of failedIds) await cpSearchAll(id, true);
+        const rd1 = cpReadiness(CP_STATE);
+        toast(rd1.ok ? '✔ 모든 방문 경로 검증 통과 — 확정할 수 있습니다' : '여전히 ' + (rd1.unverified.length + rd1.blocked.length + rd1.missing.length) + '개 방문이 실패했습니다', 3600);
+        cpReportFailure();
+      } finally { routeMgrBusy = false; }
+      break;
+    }
     case 'cp-search': case 'cp-research': {
-      if (!appKey){ toast('TMAP appKey 가 없습니다', 2400); break; }
+      if (!appKey && cpRouteSource() === 'tmap'){ toast('TMAP appKey 가 없습니다', 2400); break; }
       if (!CP_STATE) break;
       routeMgrBusy = true; renderRouteManager();
       try {
         const r = await cpSearchAll(act === 'cp-research' ? legId : null, act === 'cp-research');
+        cpReportFailure();
         toast('TMAP 검증 통과 ' + r.ok + '개' + (r.unverified.length ? ' · 검증 실패 ' + r.unverified.join(', ') : '') +
               (r.skippedRepeat.length ? ' · 방향이 안 되는 방문은 다시 부르지 않음 ' + r.skippedRepeat.length + '개(재탐색으로 강제)' : '') +
               (r.failed.length ? ' · 경로 없음 ' + r.failed.join(', ') : ''), 4200);
@@ -8121,25 +8365,8 @@ async function onRouteManagerAction(act, legId){
       break;
     }
     case 'cp-lock': {
-      let pkg;
-      try { pkg = buildPackageFromPlan(CP_STATE, new Date()); } catch (e){ alert(e.message); break; }
-      const v = validateRoutePackage(pkg);
-      if (!v.ok){ alert('확정 경로 검사 실패: ' + v.errors.join(', ')); break; }
-      const sm = routePackageSummary(pkg, v.hash);
-      const est = cpEstimate(CP_STATE), rdy = cpReadiness(CP_STATE);
-      const estLines = CP_STATE.order.filter(id => est.items[id]).map(id => {
-        const it = cpItem(CP_STATE, id), e = est.items[id];
-        return '· ' + it.title + ': 시간대 안 통과 ' + e.expectedPasses + '회 · 약 ' + e.expectedMinutes + '분' +
-          (e.shortfallMinutes > 0 ? ' — 부족 ' + e.shortfallMinutes + '분 남음' : '') + (e.lateVisits ? ' (시간대 밖 방문 ' + e.lateVisits + '회 제외)' : '');
-      });
-      if (!confirm('이 수집 계획으로 확정할까요?\n\n' + sm.region + ' · 구간 ' + sm.legCount + '개 · ' + sm.totalKm.toFixed(1) + 'km' +
-          '\n모든 방문 경로가 추천 도로를 그 방향으로 지나는지 검증했습니다 (경로 검증 — 수집 목표 달성은 아님).' +
-          '\n\nTMAP 경로 기준 예상 (달성 아님):\n' + estLines.join('\n') +
-          (rdy.warnings.length ? '\n\n경로 경고:\n' + rdy.warnings.slice(0, 6).join('\n') : '') +
-          '\n\n만료 ' + fmtKstTime(sm.expiresAt) +
-          '\n주행을 시작하면 수행 기록을 남기고, 끝나면 결과 파일(driveresult_*.json)을 만듭니다.')) break;
-      activateRoutePackage(v, { select: true });
-      clearRouteCompare();
+      const r = cpLockPlan();
+      if (!r.ok) alert(r.message);
       break;
     }
     case 'dr-finish':
@@ -8158,6 +8385,12 @@ async function onRouteManagerAction(act, legId){
       if ((p.action.action === 'replace' || p.action.action === 'older') && !confirm(p.action.message)) break;
       routeImportPreview = null;
       activateRoutePackage(p.v, { select: true });
+      {
+        const sm = routePackageSummary(p.v.pkg, p.v.hash);
+        if (typeof noticeRouteApplied === 'function') noticeRouteApplied('route', { packageId: p.v.pkg.packageId, routeVersion: p.v.pkg.routeVersion, code: p.v.code, hash: p.v.hash,
+          region: sm.region || '', title: p.v.pkg.title || '', items: sm.scenarios || [], legCount: sm.legCount, totalKm: sm.totalKm,
+          planId: (p.v.pkg.plan && p.v.pkg.plan.planId) || '' });
+      }
       break;
     }
   }
@@ -8664,13 +8897,52 @@ function cpStartFrom(prevCand, leg){
 }
 
 /** TMAP 한 번 — 경유점·옵션을 정해서 (appKey 는 tmapRequestBody 에서만 붙는다) */
+/* 추천 계획 경로 탐색 — 앱(카카오 내비 시험 버전)에서는 카카오로, 아니면 TMAP 으로.
+   실제 안내도 카카오가 하므로, 카카오 경로로 필수 구간 통과를 검증하는 쪽이 주행과 맞다. */
+const KAKAO_ROUTE_TIMEOUT_MS = 30000;
+const kakaoRouteWaiters = new Map();
+function cpRouteSource(){
+  return APP_MODE && typeof window !== 'undefined' && window.NavApp && typeof window.NavApp.kakaoAvailable === 'function' && window.NavApp.kakaoAvailable() ? 'kakao' : 'tmap';
+}
+function cpRouteName(){ return cpRouteSource() === 'kakao' ? '카카오' : 'TMAP'; }
+function cpRouteOnce(leg, req){ return cpRouteSource() === 'kakao' ? cpKakaoOnce(leg, req) : cpTmapOnce(leg, req); }
+const KAKAO_ROUTE_REASON = { quota: '오늘 카카오 경로 요청 한도에 닿음', not_ready: '카카오 지도가 아직 준비되지 않음', no_map: '카카오 지도가 없음',
+  invalid_points: '좌표가 틀림(경유점 5개 초과 포함)', trip_failed: '카카오 경로 요청 실패', route_failed: '카카오가 경로를 찾지 못함',
+  empty_route: '카카오 경로가 비어 있음', read_failed: '카카오 경로를 읽지 못함', request_failed: '카카오 경로 요청 실패', timeout: '카카오 응답 없음(30초)' };
+function cpKakaoOnce(leg, req){
+  return new Promise((resolve, reject) => {
+    const requestId = 'kr-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    const timer = setTimeout(() => { kakaoRouteWaiters.delete(requestId); reject(new Error('KAKAO timeout ' + KAKAO_ROUTE_REASON.timeout)); }, KAKAO_ROUTE_TIMEOUT_MS);
+    kakaoRouteWaiters.set(requestId, d => {
+      clearTimeout(timer);
+      if (!d.ok) return reject(new Error('KAKAO ' + (d.reason || 'error') + ' ' + (KAKAO_ROUTE_REASON[d.reason] || d.message || '')));
+      const coords = (d.coordinates || []).filter(p => Array.isArray(p) && p.length === 2);
+      if (coords.length < 2) return reject(new Error('경로 응답이 비어 있습니다'));
+      // 카카오 경로에는 TMAP 식 회전 안내(steps)가 없다 — 실제 회전 안내는 주행 때 카카오 안내가 한다
+      resolve({ coords, steps: [], totalM: Number(d.distanceM) || cumulativeMeters(coords).pop(), totalSec: Number(d.durationSec) || 0 });
+    });
+    appPost('kakaoRoute', { requestId, start: leg.sLL, end: leg.eLL, waypoints: req.passList || [], priority: req.searchOption === '10' ? 'distance' : 'recommend' });
+  });
+}
+function onKakaoRouteResult(d){
+  const w = kakaoRouteWaiters.get(d.requestId);
+  if (!w) return;
+  kakaoRouteWaiters.delete(d.requestId);
+  w(d);
+}
+
 async function cpTmapOnce(leg, req){
   const res = await fetch(TMAP.routes, {
     method : 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
     body   : tmapRequestBody(leg, req).toString(),
   });
-  if (!res.ok) throw new Error('HTTP ' + res.status);
+  if (!res.ok){
+    // TMAP 오류 코드를 함께 남긴다 (INVALID_API_KEY·QUOTA 초과 등 — 화면에 그대로 보여 줘야 원인을 안다)
+    let code = '';
+    try { const j = await res.json(); code = (j && j.error && (j.error.code || j.error.message)) || ''; } catch (_) {}
+    throw new Error('HTTP ' + res.status + (code ? ' ' + code : ''));
+  }
   const data = await res.json();
   const r = parseTmapFeatures(data && data.features, leg.sLL, leg.eLL);
   if (r.coords.length < 2) throw new Error('경로 응답이 비어 있습니다');
@@ -8688,8 +8960,8 @@ async function cpSearchVisit(v, start){
   if (v.kind === 'approach'){
     const req = { searchOption: '0', trafficInfo: 'Y', carType: null, passList: [] };
     if (start && start.angle != null) req.angle = normalizeAngle(start.angle);
-    const route = await cpTmapOnce(leg, req);
-    const cand = { source: 'tmap', route, request: req, fetchedAt: new Date().toISOString(), check: null, attempt: 1, attempts: 1, cause: null };
+    const route = await cpRouteOnce(leg, req);
+    const cand = { source: cpRouteSource(), route, request: req, fetchedAt: new Date().toISOString(), check: null, attempt: 1, attempts: 1, cause: null };
     cand.routeCheck = cpRouteCheck(v, cand);
     return cand;
   }
@@ -8703,9 +8975,9 @@ async function cpSearchVisit(v, start){
     if (start && start.angle != null) req.angle = normalizeAngle(start.angle);
     let route;
     tried++;
-    try { route = await cpTmapOnce(leg, req); } catch (e){ lastErr = e; continue; }
+    try { route = await cpRouteOnce(leg, req); } catch (e){ lastErr = e; if (/HTTP (401|403|429)|KAKAO quota/.test(String(e && e.message))) break; continue; }
     const check = validateMustPass(route.coords, v.path, { neighbors: v.neighbors, toleranceM: mp.toleranceM, minCoverage: mp.minCoverage, totalSec: route.totalSec });
-    const cand = { source: 'tmap', route, request: req, fetchedAt: new Date().toISOString(), check, attempt: k + 1, attempts: tried, cause: check.ok ? null : check.cause };
+    const cand = { source: cpRouteSource(), route, request: req, fetchedAt: new Date().toISOString(), check, attempt: k + 1, attempts: tried, cause: check.ok ? null : check.cause };
     cand.routeCheck = cpRouteCheck(v, cand);
     if (check.ok){
       if (cand.routeCheck.level === 'block'){ cand.cause = 'route_blocked'; if (!best || check.coverage >= best.check.coverage) best = cand; continue; }
@@ -8727,7 +8999,10 @@ async function cpSearchAll(onlyLegId, force){
   let prev = null, ok = 0;
   const failed = [], unverified = [], skippedRepeat = [];
   let reused = 0;
+  st.searchError = null;
   for (const v of visits){
+    // 키가 틀렸거나(401·403) 한도를 넘었으면 나머지도 똑같이 실패한다 — 더 부르지 않고 멈춘다
+    if (st.searchError && /HTTP (401|403|429)|KAKAO (quota|no_map)/.test(st.searchError)) break;
     if (onlyLegId && v.legId !== onlyLegId){ prev = st.cands[v.legId] || null; continue; }
     const old = st.cands[v.legId];
     // 같은 요청은 같은 답 — 방향이 안 되거나 우회가 너무 큰 방문은 '재탐색'으로만 다시 부른다
@@ -8749,6 +9024,7 @@ async function cpSearchAll(onlyLegId, force){
     } catch (e){
       delete st.cands[v.legId];
       failed.push(v.legId + ' (' + ((e && e.message) || '오류') + ')');
+      if (!st.searchError) st.searchError = String((e && e.message) || '오류');
       if (v.kind === 'collect') cpRecordDirectionCheck(st, v, 'tmap_error', null);
     }
     prev = st.cands[v.legId] || null;
@@ -8825,6 +9101,25 @@ function buildRouteCheckDoc(st, now){
   doc.integrity = { algorithm: 'SHA-256', sha256: routePackageHash(doc) };
   return doc;
 }
+/**
+ * 계획을 그대로 달릴 수 없으면(경로 없음·검증 실패) 탐색 결과(routecheck)를 드라이브로 보내고 관리자에게 알린다 — 앱에서만.
+ * 같은 실패 묶음은 한 번만 보낸다 (계획 코드 + 실패 방문 목록).
+ */
+function cpReportFailure(){
+  if (!APP_MODE || !CP_STATE) return;
+  const rd = cpReadiness(CP_STATE);
+  const bad = Array.from(new Set(rd.unverified.concat(rd.blocked, rd.missing))).sort();
+  if (rd.ok || !bad.length || !Object.keys(CP_STATE.cands).length) return;
+  const key = CP_STATE.code + '|' + bad.join(',');
+  if (CP_STATE.reportedFailure === key) return;
+  CP_STATE.reportedFailure = key; cpStateSave();
+  try { exportRouteCheck(CP_STATE); } catch (_) {}
+  const pl = CP_STATE.plan;
+  const items = Array.from(new Set(bad.map(id => { const v = rd.visits.find(x => x.legId === id); return v ? v.item.title : id; })));
+  if (typeof noticeRouteApplied === 'function') noticeRouteApplied('plan_failed', { planId: pl.planId, planVersion: pl.planVersion, code: CP_STATE.code, hash: CP_STATE.hash,
+    region: pl.region || '', planDate: pl.planDate || '', items, failedVisits: bad.length, totalVisits: rd.visits.length });
+}
+
 function exportRouteCheck(st){
   const d = buildRouteCheckDoc(st);
   const veh = String(d.vehicle || 'vehicle').replace(/[^\w가-힣-]+/g, '');
@@ -8960,7 +9255,7 @@ function buildPackageFromPlan(st, now){
       scenarioKey : plan.region + '-' + CP_SCENARIO_KEY,
       scenarioName: '🎯 추천 수집',
       leg         : cpLegObject(v),
-      source      : 'tmap', route: c.route, request: c.request, fetchedAt: c.fetchedAt,
+      source      : c.source || 'tmap', route: c.route, request: c.request, fetchedAt: c.fetchedAt,
       waypoints   : c.request.passList,
       planLink    : {
         planItemId: v.item.itemId, segmentId: v.item.segmentId, passNo: v.passNo, legKind: v.kind,
@@ -9009,7 +9304,7 @@ function cpImportAction(v){
       ? { action: 'same', message: '이미 불러온 같은 계획입니다 (검증 코드 ' + v.code + ')' }
       : { action: 'reject', message: '같은 계획·같은 버전인데 내용이 다릅니다 — 받지 않습니다 (손상·위조 의심)' };
   }
-  return { action: 'replace', message: '지금 계획(' + cur.planId + ' v' + cur.planVersion + ')을 이 계획으로 바꿀까요? 탐색한 TMAP 경로는 지워집니다.' };
+  return { action: 'replace', message: '지금 계획(' + cur.planId + ' v' + cur.planVersion + ')을 이 계획으로 바꿉니다.' };
 }
 
 function receiveCollectionPlanText(text, name){
@@ -9020,10 +9315,107 @@ function receiveCollectionPlanText(text, name){
   }
   const action = cpImportAction(v);
   if (action.action === 'reject'){ alert(action.message); return false; }
-  cpImportPreview = { v, action };
+  cpImportPreview = { v, action, name: name || '' };
   routeImportPreview = null;
   openRouteManager(true);
   return true;
+}
+
+/** 지금 확정 경로가 이 계획(같은 해시)으로 만든 것인가 */
+function cpPlanLive(st){
+  st = st || CP_STATE;
+  const link = typeof drPkgPlanLink === 'function' ? drPkgPlanLink() : null;
+  return !!(st && link && link.planId === st.plan.planId && link.planHash === st.hash && ACTIVE_PKG && scKey === LOCKED_SC_KEY);
+}
+
+/** 검증을 통과한 계획으로 확정 경로를 만들어 바로 쓴다 — 주행자에게 다시 묻지 않는다 */
+function cpLockPlan(){
+  let pkg;
+  try { pkg = buildPackageFromPlan(CP_STATE, new Date()); } catch (e){ return { ok: false, message: e.message }; }
+  const v = validateRoutePackage(pkg);
+  if (!v.ok) return { ok: false, message: '확정 경로 검사 실패: ' + v.errors.join(', ') };
+  activateRoutePackage(v, { select: true });
+  clearRouteCompare();
+  return { ok: true, v };
+}
+
+/**
+ * '이 계획 쓰기' 한 번으로 끝낸다: 계획 적용 → 경로 만들기(카카오/TMAP) → 검증 → 확정.
+ * 그대로 달릴 수 없으면 탐색 결과를 관리자에게 자동으로 보내고, 주행자에게는 기다리라고만 알린다.
+ */
+async function cpUsePlan(){
+  if (routeMgrBusy) return;   // 이미 만드는 중 — 두 번 누름
+  const pv = cpImportPreview;
+  if (pv && !cpPlanIsToday(pv.v.plan)){ alert(pv.v.plan.planDate + ' 계획입니다 — 오늘 계획이 아니라 쓸 수 없습니다. 다른 계획을 고르세요.'); return; }
+  const prev = CP_STATE, applied = !!(pv && pv.action.action !== 'same');
+  if (applied) cpApplyImport();
+  else cpImportPreview = null;
+  if (!CP_STATE) return;
+  if (!cpPlanIsToday(CP_STATE.plan)){ alert(CP_STATE.plan.planDate + ' 계획입니다 — 오늘 계획이 아니라 쓸 수 없습니다. ☁️ 추천 경로에서 오늘 계획을 고르세요.'); return; }
+  if (cpPlanLive()){ toast('✔ 이미 이 계획으로 주행 경로가 정해져 있습니다', 2400); closeRouteManager(); return; }
+  if (!appKey && cpRouteSource() === 'tmap'){ alert('경로를 만들 수 없습니다 — TMAP appKey 가 없습니다. 관리자에게 알리세요.'); return; }
+  routeMgrBusy = true; renderRouteManager();
+  let rd;
+  try {
+    rd = cpReadiness(CP_STATE);
+    if (!rd.ok){
+      const searched = Object.keys(CP_STATE.cands).length > 0;
+      if (searched){
+        // 실패했던 방문만 다시 부른다 (통과한 방문은 그대로)
+        const ids = Array.from(new Set(rd.unverified.concat(rd.blocked, rd.missing)));
+        for (const id of ids) await cpSearchAll(id, true);
+      } else await cpSearchAll();
+      rd = cpReadiness(CP_STATE);
+    }
+  } finally { routeMgrBusy = false; }
+  if (!rd.ok){
+    const nBad = rd.unverified.length + rd.blocked.length + rd.missing.length;
+    const err = CP_STATE.searchError;
+    const netFail = !!(err && rd.missing.length);
+    if (!netFail) cpReportFailure();
+    // 쓸 수 없는 계획은 남기지 않는다 — 받기 전 상태(지금 주행 중인 계획)로 되돌린다
+    if (applied){ CP_STATE = prev; if (CP_STATE) cpStateSave(); else lsSet(K.collectionPlan, null); }
+    closeRouteManager();
+    if (typeof renderControls === 'function') renderControls();
+    alert(netFail
+      ? '경로를 만들지 못했습니다 — ' + cpSearchErrorText(err) + '\n잠시 뒤 다시 골라 주세요.'
+      : '이 계획은 쓸 수 없습니다 (그대로 달릴 수 없는 방문 ' + nBad + '개).\n관리자에게 자동으로 알렸습니다 — 다른 계획을 고르세요.');
+    if (!netFail && driveRoutesAvailable()) openDriveRoutes();
+    return;
+  }
+  const r = cpLockPlan();
+  if (!r.ok){ renderRouteManager(); alert(r.message); return; }
+  closeRouteManager();
+  if (typeof renderControls === 'function') renderControls();
+  toast('✔ 추천 계획으로 주행 경로를 정했습니다 — ▶ 시작을 누르세요', 4200);
+  cpNoticeApplied(CP_STATE, pv && pv.name);
+}
+
+/** 계획 날짜가 오늘(KST)인가 — 다른 날 계획은 쓰지 않는다 */
+function cpPlanIsToday(plan){ return !!plan && plan.planDate === kstParts().dateKey; }
+
+/** 시작할 때 — 오늘 계획도 아니고 주행 중인 경로의 계획도 아닌 받아 둔 계획은 쓸 수 없으니 지운다 */
+function cpDropStale(){
+  if (CP_STATE && !cpPlanIsToday(CP_STATE.plan) && !cpPlanLive(CP_STATE)){ CP_STATE = null; lsSet(K.collectionPlan, null); }
+}
+
+/** 관리자 PC 알림 — 계획을 실제로 주행 경로로 정했을 때만 */
+function cpNoticeApplied(st, name){
+  if (!st || typeof noticeRouteApplied !== 'function') return;
+  const pl = st.plan;
+  noticeRouteApplied('plan', { planId: pl.planId, planVersion: pl.planVersion, code: st.code, hash: st.hash,
+    region: pl.region || '', planDate: pl.planDate || '', policyName: (pl.policy && pl.policy.policyName) || '',
+    items: pl.items.map(it => it.title || it.segmentId), fileName: name || '' });
+}
+
+/** 경로 요청 오류 → 주행자용 한 줄 */
+function cpSearchErrorText(err){
+  const e = String(err || '');
+  if (/HTTP (401|403)/.test(e)) return 'TMAP 키가 유효하지 않습니다. 관리자에게 알리세요. (' + e + ')';
+  if (/HTTP 429/.test(e)) return 'TMAP 사용 한도를 넘었습니다. (' + e + ')';
+  if (/KAKAO quota/.test(e)) return '오늘 카카오 경로 사용 한도에 닿았습니다. 관리자에게 알리세요.';
+  if (/KAKAO no_map/.test(e)) return '카카오 지도가 아직 준비되지 않았습니다.';
+  return '네트워크를 확인하세요. (' + e + ')';
 }
 
 function cpApplyImport(){
@@ -9034,7 +9426,8 @@ function cpApplyImport(){
   CP_STATE = { plan: p.v.plan, hash: p.v.hash, code: p.v.code, receivedAt: new Date().toISOString(),
                order: p.v.plan.items.map(it => it.itemId), skipped: [], skippedDirs: {}, dirCauses: {}, cands: {} };
   cpStateSave();
-  toast('🎯 수집 계획을 불러왔습니다 — 검증 코드 ' + p.v.code, 3000);
+  toast('🎯 수집 계획을 불러왔습니다', 2400);
+  if (typeof renderControls === 'function') renderControls();
 }
 
 function cpMove(itemId, delta){
@@ -9089,88 +9482,64 @@ function renderCollectionPlanSection(){
       '<span>예상</span><b>' + (p.totals ? p.totals.distanceKm + 'km (Route Viewer 어림)' : '—') + '</b>' +
       (p.totals && p.totals.deficitMinutes != null ? '<span>부족분</span><b>' + p.totals.deficitMinutes + '분 · 예상 수집 ' + p.totals.expectedMinutes + '분 (남는 부족 ' + p.totals.shortfallMinutes + '분)</b>' : '') +
       '<span>계획</span><b class="rp-mono">' + esc(p.planId) + ' v' + p.planVersion + '</b></div></div>' +
-      (action.message ? '<div class="modal-desc">' + esc(action.message) + '</div>' : '') +
-      (p.planDate !== kstParts().dateKey ? '<div class="modal-desc rp-warn">오늘(' + kstParts().dateKey + ') 계획이 아닙니다.</div>' : '') +
+      (!cpPlanIsToday(p) ? '<div class="modal-desc rp-warn">⚠ ' + esc(p.planDate) + ' 계획입니다 — 오늘(' + kstParts().dateKey + ') 계획이 아니라 쓸 수 없습니다. 다른 계획을 고르세요.</div>'
+        : action.action === 'same' && cpPlanLive() ? '<div class="modal-desc rp-ok">✔ 이미 이 계획으로 주행 중입니다.</div>'
+        : '<div class="modal-desc"><b>이 계획 쓰기</b>를 누르면 ' + cpRouteName() + ' 경로를 만들어 확인한 뒤 바로 주행 경로로 정합니다.</div>') +
       ((p.excludedItems || []).length ? '<div class="modal-desc">Route Viewer 가 뺀 항목: ' + esc(p.excludedItems.map(e => e.title + ' — ' + e.reason).join(' / ')) + '</div>' : '') +
-      '<div class="modal-actions"><button class="ctl" data-rp="cp-import-cancel">취소</button>' +
-      (action.action === 'same' ? '' : '<button class="ctl primary" data-rp="cp-import-apply">이 계획 쓰기</button>') + '</div>';
+      (action.action === 'same' && cpPlanLive()
+        ? '<div class="modal-actions"><button class="ctl primary" data-rp="cp-close">확인</button></div>'
+        : !cpPlanIsToday(p)
+        ? '<div class="modal-actions">' + (driveRoutesAvailable() ? '<button class="ctl primary" data-rp="other-plan">☁️ 다른 계획 고르기</button>' : '<button class="ctl" data-rp="cp-import-cancel">닫기</button>') + '</div>'
+        : '<div class="modal-actions"><button class="ctl" data-rp="cp-import-cancel">취소</button><button class="ctl primary" data-rp="cp-use">이 계획 쓰기</button></div>');
     return html;
   }
   if (!CP_STATE) return '';
+  // 주행자 화면 — 추천 계획은 관리자(Route Viewer)가 정한다. 태블릿에서는 순서·구간·방향을 바꾸지 않고, 경로를 만들어 확정만 한다.
+  // 그대로 달릴 수 없으면(경로 없음·검증 실패) 탐색 결과를 드라이브로 관리자에게 보내고, 관리자가 고친 계획을 다시 받는다.
   const st = CP_STATE, p = st.plan;
   const rd = cpReadiness(st);
   const visits = rd.visits;
   const est = cpEstimate(st);
   const totalM = visits.reduce((s, v) => s + ((st.cands[v.legId] && st.cands[v.legId].route.totalM) || 0), 0);
+  const searchedAny = Object.keys(st.cands).length > 0;
   const allSearched = visits.length && !rd.missing.length;
   html += '<div class="rp-sec">🎯 추천 수집 주행 — ' + esc(p.planDate) + ' · ' + esc(p.region) + ' <span class="rp-mono">' + esc(st.code) + '</span></div>';
-  html += '<div class="modal-desc">Route Viewer 추천 그대로입니다 (점수·부족분을 다시 계산하지 않습니다). 경로는 TMAP 으로 만들고, 추천 도로를 ' +
-          '그 방향으로 한 번에 ' + Math.round(CP_MIN_COVERAGE * 100) + '% 이상 지나는지 Route Viewer 와 같은 규칙으로 검사합니다. ' +
-          '<b>경로가 지나간다는 것은 수집 목표 달성이 아닙니다</b> — 달성은 주행 뒤 GPS 원본으로 Route Viewer 가 판정합니다.</div>';
+  const live = cpPlanLive(st);
+  html += '<div class="modal-desc">관리자가 정한 계획입니다 — 순서·구간은 태블릿에서 바꿀 수 없습니다. ' +
+    (live ? '<b>지금 이 계획으로 주행합니다.</b>' : '<b>이 계획 쓰기</b>를 누르면 ' + cpRouteName() + ' 경로를 만들어 확인한 뒤 바로 주행 경로로 정합니다.') + '</div>';
   html += '<div class="rp-legs">';
   st.order.forEach((id, idx) => {
     const it = cpItem(st, id);
     if (!it) return;
-    const skipped = st.skipped.includes(id);
-    const skipDirs = (st.skippedDirs && st.skippedDirs[id]) || [];
     const inWin = cpNowInWindow(it);
     const vs = visits.filter(v => v.item.itemId === id && v.kind === 'collect');
-    const dirs = Array.from(new Set(cpItemVisits(it).map(x => x.direction)));
-    const feas = it.directionPlan && it.directionPlan.feasibility;
-    const checks = vs.map(v => {
-      const c = st.cands[v.legId];
-      if (!c) return '<span class="rp-sub">' + v.passNo + '회(' + CP_DIR_LABEL[v.direction] + '): 미탐색</span>';
-      const t = mustPassText(c.check), rc = c.routeCheck;
-      const bad = !(c.check && c.check.ok) || (rc && rc.level === 'block');
-      return '<span class="' + (bad ? 'rp-warn' : 'rp-ok') + '">' + v.passNo + '회(' + CP_DIR_LABEL[v.direction] + '): ' + esc(t) +
-        (rc && rc.level !== 'ok' ? ' · ' + esc(rc.reasons.join(' · ')) : '') + (c.attempts > 1 ? ' · 시도 ' + c.attempts + '회' : '') + '</span>' +
-        (bad ? ' <button class="ctl" data-rp="cp-research" data-leg="' + esc(v.legId) + '">재탐색</button>' : '');
-    }).join(' · ');
+    const okN = vs.filter(v => st.cands[v.legId] && !st.cands[v.legId].cause && !(st.cands[v.legId].routeCheck && st.cands[v.legId].routeCheck.level === 'block')).length;
+    const bad = vs.filter(v => { const c = st.cands[v.legId]; return c && (c.cause || (c.routeCheck && c.routeCheck.level === 'block')); });
+    const ist = cpItemStatus(st, id, est);
     const e = est.items[id];
-    const dirBtns = dirs.map(d => '<button class="ctl" data-rp="cp-skipdir" data-leg="' + esc(id + '|' + d) + '">' +
-      (skipDirs.includes(d) ? CP_DIR_LABEL[d] + ' 넣기' : CP_DIR_LABEL[d] + ' 빼기') + '</button>').join('');
-    html += '<div class="rp-leg"' + (skipped ? ' style="opacity:.5"' : '') + '><b>' + (idx + 1) + '</b><div>' +
-      '<div><b>' + esc(it.title) + '</b> · ' + esc(it.direction.label || it.direction.id) + ' · 방문 ' + vs.length + '회 · ' +
-        (Math.round(it.lengthM / 10) / 100) + 'km</div>' +
-      '<div class="rp-sub">점수 ' + esc(it.score) + (it.priorityLabel ? ' (' + esc(it.priorityLabel) + ')' : '') +
-        ' · 부족 ' + esc(it.deficit ? it.deficit.additionalMinutes : '—') + '분 · ' + esc(it.conditionLabel || '') +
-        (it.timeWindow ? ' · 권장 ' + esc(it.timeWindow.start) + '~' + esc(it.timeWindow.end) +
-          (inWin === false ? ' <span class="rp-warn">(지금은 시간대 밖)</span>' : '') : '') + '</div>' +
-      (it.reasons && it.reasons.length ? '<div class="rp-sub">이유: ' + esc(it.reasons.map(r => r.label).join(' · ')) + '</div>' : '') +
-      (feas ? '<div class="rp-sub">방향 가능 여부: ' + dirs.map(d => CP_DIR_LABEL[d] + ' ' + esc(({ needs_check: '확인 필요', gps_seen: '주행 기록 있음(참고)', tmap_unreachable: 'TMAP 경로 없음' })[feas[d] && feas[d].status] || '확인 필요')).join(' · ') +
-        (skipDirs.length ? ' · <span class="rp-warn">뺀 방향: ' + skipDirs.map(d => CP_DIR_LABEL[d]).join(', ') + '</span>' : '') + '</div>' : '') +
-      (it.estimate ? '<div class="rp-sub">Route Viewer 어림: ' + esc(it.estimate.note) +
-        (it.estimate.speedSensitivity ? ' · 속도 가정별 ' + esc(it.estimate.speedSensitivity.map(x => x.speedKmh + 'km/h ' + x.expectedMinutes + '분').join(' / ')) : '') + '</div>' : '') +
-      (function(){ const ist = cpItemStatus(st, id, est); return ist.status ? '<div class="rp-sub"><b class="' + (ist.status === 'achievable' ? 'rp-ok' : 'rp-warn') + '">[' + esc(ist.label) + ']</b> ' + esc(ist.reasons.slice(0, 3).join(' · ')) + '</div>' : ''; })() +
-      ((it.alternatives || []).length ? '<div class="rp-sub">대안(같은 조건 · 달성량은 그 구간 목표로만): ' + esc(it.alternatives.map(a => a.title + ' — ' + a.why).join(' / ')) + '</div>' : '') +
-      (e && est.ready ? '<div class="rp-sub">TMAP 경로 기준 예상: 시간대 안 통과 ' + e.expectedPasses + '회 · 약 ' + e.expectedMinutes + '분' +
-        (e.lateVisits ? ' · <span class="rp-warn">시간대가 끝난 뒤 방문 ' + e.lateVisits + '회(수집으로 안 셈)</span>' : '') +
-        (e.incidental ? ' · 경로상 추가 통과 ' + e.incidental + '회' : '') +
-        (e.shortfallMinutes > 0 ? ' · <span class="rp-warn">부족 ' + e.shortfallMinutes + '분 남음</span>' : ' · 부족분을 채울 것으로 예상') + ' (예상 — 달성 아님)</div>' : '') +
-      (skipped ? '<div class="rp-sub">이번 주행에서 뺌</div>' : '<div class="rp-sub">' + checks + '</div>') +
-      '</div><div class="rp-btns">' +
-        '<button class="ctl" data-rp="cp-up" data-leg="' + esc(id) + '">▲</button>' +
-        '<button class="ctl" data-rp="cp-down" data-leg="' + esc(id) + '">▼</button>' +
-        '<button class="ctl" data-rp="cp-skip" data-leg="' + esc(id) + '">' + (skipped ? '넣기' : '빼기') + '</button>' +
-        (skipped ? '' : dirBtns) +
-        '<button class="ctl" data-rp="cp-view" data-leg="' + esc(id) + '">보기</button>' +
+    html += '<div class="rp-leg"><b>' + (idx + 1) + '</b><div>' +
+      '<div><b>' + esc(it.title) + '</b> · ' + esc(it.direction.label || it.direction.id) + ' · 방문 ' + vs.length + '회' +
+        (it.timeWindow ? ' · 권장 ' + esc(it.timeWindow.start) + '~' + esc(it.timeWindow.end) + (inWin === false ? ' <span class="rp-warn">(지금은 시간대 밖)</span>' : '') : '') + '</div>' +
+      (searchedAny ? '<div class="rp-sub"><span class="' + (bad.length ? 'rp-warn' : 'rp-ok') + '">경로 ' + okN + '/' + vs.length + '</span>' +
+        (bad.length ? ' · <span class="rp-warn">' + esc(Array.from(new Set(bad.map(v => mustPassText(st.cands[v.legId].check)))).slice(0, 2).join(' · ')) + '</span>' : '') + '</div>' : '') +
+      (ist.status && searchedAny ? '<div class="rp-sub"><b class="' + (ist.status === 'achievable' ? 'rp-ok' : 'rp-warn') + '">[' + esc(ist.label) + ']</b></div>' : '') +
+      (e && est.ready ? '<div class="rp-sub">예상: 시간대 안 통과 ' + e.expectedPasses + '회 · 약 ' + e.expectedMinutes + '분' +
+        (e.lateVisits ? ' · <span class="rp-warn">시간대가 끝난 뒤 방문 ' + e.lateVisits + '회(수집으로 안 셈)</span>' : '') + ' (예상 — 달성 아님)</div>' : '') +
       '</div></div>';
   });
   html += '</div>';
-  html += '<div class="modal-desc">방문 ' + visits.filter(v => v.kind === 'collect').length + '회' +
-    (visits.some(v => v.kind === 'approach') ? ' (+ 진입 이동 ' + visits.filter(v => v.kind === 'approach').length + ')' : '') +
-    ' · ' + (allSearched ? 'TMAP 합계 ' + (totalM / 1000).toFixed(1) + 'km' : 'Route Viewer 어림 ' + (p.totals ? p.totals.distanceKm : '—') + 'km') +
-    (rd.missing.length && Object.keys(st.cands).length ? ' · <span class="rp-warn">경로 없음 ' + rd.missing.length + '</span>' : '') +
-    (rd.unverified.length ? ' · <span class="rp-warn">검증 실패 ' + rd.unverified.length + '</span>' : '') +
-    (rd.blocked.length ? ' · <span class="rp-warn">우회 과다 ' + rd.blocked.length + '</span>' : '') +
-    (rd.warnings.length ? ' · 경고 ' + rd.warnings.length : '') + '</div>';
-  const anyBad = visits.some(v => { const c = st.cands[v.legId]; return (!c && Object.keys(st.cands).length) || (c && (c.cause || (c.routeCheck && c.routeCheck.level === 'block'))); });
-  if (anyBad) html += '<div class="modal-actions"><button class="ctl" data-rp="cp-drop-failed">실패한 방문만 빼기 (나머지 유효 방문은 그대로)</button></div>';
-  if (Object.keys(st.dirChecks || {}).length) html += '<div class="modal-actions"><button class="ctl" data-rp="cp-export-check">📤 탐색 결과 보내기 (Route Viewer 방향 판단)</button></div>';
-  html += '<div class="modal-actions"><button class="ctl" data-rp="cp-search"' + (routeMgrBusy ? ' disabled' : '') + '>' +
-    (routeMgrBusy ? '탐색 중…' : '🔎 TMAP 경로 만들기·검증') + '</button>' +
-    '<button class="ctl primary" data-rp="cp-lock"' + (rd.ok ? '' : ' disabled') + '>🔒 이 계획으로 확정</button></div>' +
-    '<div class="modal-actions"><button class="ctl" data-rp="cp-clear">계획 지우기</button></div>';
+  const nBad = rd.unverified.length + rd.blocked.length + (searchedAny ? rd.missing.length : 0);
+  html += '<div class="modal-desc">방문 ' + visits.filter(v => v.kind === 'collect').length + '회 · ' +
+    (allSearched ? cpRouteName() + ' 합계 ' + (totalM / 1000).toFixed(1) + 'km' : '경로 ' + (visits.length - rd.missing.length) + '/' + visits.length + ' 만듦') + '</div>';
+  if (st.searchError && rd.missing.length) html += '<div class="modal-desc rp-warn">⚠ 경로를 만들지 못했습니다 — ' + esc(cpSearchErrorText(st.searchError)) + '</div>';
+  if (routeMgrBusy) html += '<div class="modal-desc">⏳ 경로를 만들고 확인하는 중입니다… (' + (visits.length - rd.missing.length) + '/' + visits.length + ') 끝나면 바로 주행 경로로 정합니다.</div>';
+  else if (rd.ok) html += '<div class="modal-desc rp-ok">✔ 모든 방문 경로가 추천 도로를 지나는 것을 확인했습니다.</div>';
+  else if (searchedAny && nBad){
+    html += '<div class="modal-desc rp-warn">⚠ 방문 ' + nBad + '개는 ' + cpRouteName() + ' 경로가 추천 도로를 그 방향으로 지나지 않아 이 계획을 그대로 쓸 수 없습니다. ' +
+      '관리자에게 자동으로 알렸습니다 — 고친 계획이 오면 ☁️ 추천 경로에서 다시 받으세요.</div>';
+  }
+  if (!live && cpPlanIsToday(p)) html += '<div class="modal-actions"><button class="ctl primary" data-rp="cp-use"' + (routeMgrBusy ? ' disabled' : '') + '>' +
+    (routeMgrBusy ? '경로 만드는 중…' : (searchedAny && nBad ? '🔁 다시 시도' : '이 계획 쓰기')) + '</button></div>';
   return html;
 }
 
@@ -9438,7 +9807,7 @@ function recoverDriveSession(now){
   return null;
 }
 
-function renderDriveResultSection(){
+function renderDriveResultSection(driverOnly){
   const kept = lsGet(K.driveResults, []) || [];
   let html = '';
   if (DR_SESSION){
@@ -9447,7 +9816,7 @@ function renderDriveResultSection(){
       ' 완료 · ' + (s.counters.distanceM / 1000).toFixed(1) + 'km</div>' +
       '<div class="modal-actions"><button class="ctl primary" data-rp="dr-finish">🏁 수집 주행 종료 · 결과 저장</button></div>';
   }
-  if (kept.length){
+  if (kept.length && !driverOnly){
     const r = kept[0];
     html += '<div class="rp-sec">📤 최근 주행 결과</div><div class="modal-desc">' + esc(r.driveDate) + ' ' + esc(fmtKstTime(r.startedAt).slice(6)) + '~' +
       esc(r.endedAt ? fmtKstTime(r.endedAt).slice(6) : '') + ' · ' + esc(r.endReason) + ' · 방문 ' +
@@ -9546,7 +9915,41 @@ function renderStepsList(){
   });
 }
 
+/**
+ * 🎯 받은 수집 계획 상태 카드 (옆 화면 맨 위) — '이 계획 쓰기'만으로는 주행 경로가 바뀌지 않는다.
+ * 경로 만들기(TMAP 탐색) → 확정까지 해야 지도·현재 구간이 계획으로 바뀐다. 그 전에는 지금 화면이 기존 시나리오라는 것을 분명히 보여 준다.
+ */
+function renderPlanCard(){
+  const sec = $('cp-card-sec');
+  if (!sec) return;
+  if (!CP_STATE){ sec.classList.add('hidden'); return; }
+  const st = CP_STATE, p = st.plan;
+  const live = cpPlanLive(st);   // 같은 계획 ID 라도 버전·내용(해시)이 같아야 '이 계획으로 주행'
+  const rd = cpReadiness(st);
+  const searched = rd.visits.length - rd.missing.length;
+  const items = st.order.map(id => cpItem(st, id)).filter(Boolean).filter(it => !st.skipped.includes(it.itemId));
+  let html = '<div class="cp-t">🎯 추천 수집 계획 <span class="cp-code">' + esc(st.code) + '</span></div>' +
+    '<div class="cp-d">' + esc(p.planDate) + ' · ' + esc(p.region) + ' · ' + items.length + '구간: ' + esc(items.slice(0, 4).map(it => it.title).join(', ')) + (items.length > 4 ? ' …' : '') + '</div>';
+  if (live){
+    html += '<div class="cp-d"><b>이 계획으로 만든 확정 경로로 주행합니다.</b> 아래 현재 구간이 계획의 방문 순서입니다.</div>';
+  } else {
+    const cur = SCENARIOS[loc] && SCENARIOS[loc][scKey];
+    html += '<div class="cp-warn">아직 주행 경로가 아닙니다 — 지금 지도·아래 구간은 기존 시나리오(' + esc(loc + (cur && cur.name ? ' · ' + cur.name : '')) + ')입니다.</div>' +
+      (searched ? '<div class="cp-d">경로 ' + searched + '/' + rd.visits.length + (rd.ok ? ' · 검증 통과' : '') + '</div>' : '') +
+      (!rd.ok && searched && (rd.unverified.length + rd.blocked.length) ? '<div class="cp-warn">⚠ 방문 ' + (rd.unverified.length + rd.blocked.length) + '개가 추천 도로를 그 방향으로 지나지 않아 확정할 수 없습니다 — 관리자에게 알렸습니다. 고친 계획을 기다리세요.</div>' : '') +
+      (!cpPlanIsToday(p) ? '<div class="cp-warn">' + esc(p.planDate) + ' 계획 — 오늘 계획이 아닙니다. ☁️ 추천 경로에서 오늘 계획을 고르세요.</div>'
+        : '<button class="ctl primary" id="cp-card-go">' + (searched && !rd.ok && (rd.unverified.length + rd.blocked.length) ? '🔁 다시 시도' : '▶ 이 계획 쓰기') + '</button>');
+  }
+  $('cp-card').innerHTML = html;
+  $('cp-card').classList.toggle('live', live);
+  sec.classList.remove('hidden');
+  $('loc-title').textContent = live ? '지역' : '지역 (기존 시나리오)';
+  const go = $('cp-card-go');
+  if (go) go.onclick = () => { openRouteManager(); setTimeout(() => { const el = Array.from(document.querySelectorAll('#route-mgr-body .rp-sec')).find(x => /추천 수집 주행/.test(x.textContent)); if (el) el.scrollIntoView({ block: 'start' }); }, 50); onRouteManagerAction('cp-use'); };
+}
+
 function renderControls(){
+  try { renderPlanCard(); } catch (_) {}
   const sector = !!currentSector();
   const kakaoBusy = kakaoMode() && !!kakaoGuideState;
   $('btn-play').textContent = kakaoBusy ? (kakaoGuideState === 'started' ? '■ 안내 종료' : '■ 취소')
@@ -9728,6 +10131,7 @@ async function enterApp(){
   // 과제부터 맞춘다 — 아래 체크포인트·지역 복원이 이 과제의 시나리오 안에서만 이루어지게
   const project = activateProject(vehicle);
   $('badge-vehicle').title = project.name;
+  setTimeout(flushRouteAppliedNotices, 3000);   // 못 보낸 관리자 알림이 있으면 다시 보낸다
 
   const checkpoint = loadUsableCheckpoint();
   const ui = lsGet(K.ui, {});
@@ -9777,6 +10181,8 @@ async function enterApp(){
   // 추천 수집 계획·끝나지 않은 수집 주행 (앱이 죽었거나 껐다 켠 경우 — 오래됐으면 '중단'으로 마감해 결과를 낸다)
   CP_STATE = cpStateLoad();
   recoverDriveSession();
+  try { cpDropStale(); } catch (_) {}   // 지난 날짜·쓰지 않는 계획은 남기지 않는다
+  try { renderPlanCard(); } catch (_) {}   // 받아 둔 수집 계획이 있으면 옆 화면 맨 위에 상태 카드
 
   try {
     if (!(APP_MODE && window.NavApp && typeof window.NavApp.kakaoAvailable === 'function' && window.NavApp.kakaoAvailable())) {
@@ -9862,6 +10268,15 @@ function bindEvents(){
     document.body.style.background = 'transparent';
     $('map-wrap').style.background = 'transparent';
     let lastNativeMapPayload = '';
+    // 지도 칸 터치는 Android 가 카카오 지도로 바로 넘긴다 — 팝업·설정 메뉴가 떠 있는 동안은 웹이 받도록 알린다
+    let lastMapTouchBlocked = null;
+    function syncMapTouchBlock() {
+      const blocked = !!document.querySelector('.modal-overlay.on, #settings-menu.on');
+      if (blocked !== lastMapTouchBlocked) { lastMapTouchBlocked = blocked; appPost('kakaoMapTouch', { blocked }); }
+    }
+    const mapTouchObserver = new MutationObserver(syncMapTouchBlock);
+    document.querySelectorAll('.modal-overlay, #settings-menu').forEach(el => mapTouchObserver.observe(el, { attributes: true, attributeFilter: ['class'] }));
+    syncMapTouchBlock();
     function syncNativeMap() {
       const rect = $('map-wrap').getBoundingClientRect();
       const leg = legs[legIdx] || {};
@@ -9953,7 +10368,16 @@ function bindEvents(){
         '\n최근 상태: ' + s.lastResult + '\nDrive 전송 완료는 Route Viewer의 가져오기 완료를 뜻하지 않습니다.');
     } catch (e) { alert('전송 상태를 확인하지 못했습니다. 페이지를 새로고침해 주세요.'); }
   };
-  $('mi-download').onclick = () => { closeMenu(); downloadTodayLog().catch(e => alert(e && e.message || '엑셀 파일을 만들지 못했습니다.')); };
+  if (driveRoutesAvailable()) $('btn-drive-routes').classList.remove('hidden');
+  $('btn-drive-routes').onclick = () => { closeMenu(); openDriveRoutes(); };
+  $('drive-routes-close').onclick = closeDriveRoutes;
+  $('drive-routes-body').onclick = e => {
+    const b = e.target.closest('button');
+    if (!b || b.disabled) return;
+    if (b.dataset.dr === 'refresh') { requestDriveRoutes(); renderDriveRoutesModal(); }
+    else if (b.dataset.rp === 'drive-route') { fetchDriveRoute(Number(b.dataset.leg)); renderDriveRoutesModal(); }
+  };
+  $('btn-download').onclick = () => { closeMenu(); downloadTodayLog().catch(e => alert(e && e.message || '엑셀 파일을 만들지 못했습니다.')); };
   $('mi-traffic').onclick = cycleTrafficDensity;   // 연속으로 눌러 고를 수 있게 메뉴를 닫지 않는다
   // 🌓 화면 테마: 자동 → 라이트 → 다크 → 자동 … (메뉴는 열어 둔 채 바로 바뀐다)
   $('mi-theme').onclick = () => {

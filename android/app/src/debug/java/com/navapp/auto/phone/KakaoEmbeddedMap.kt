@@ -145,6 +145,62 @@ class KakaoEmbeddedMap(private val activity: Activity) : FrameLayout(activity) {
         runCatching { map?.javaClass?.getMethod("removeRoutesAll")?.invoke(map); map?.requestRender() }
     }
 
+    /**
+     * 추천 수집 계획의 방문 경로 — 카카오로 경로만 계산해 좌표를 돌려준다 (지도에 그리지 않는다, 미리보기와 따로).
+     * json: {requestId, start:[lat,lon], end:[lat,lon], waypoints:[[lat,lon]…≤5], priority:"distance"|"recommend"}
+     * 결과 → WebActivity.onKakaoRoute({requestId, ok, coordinates, distanceM, durationSec | reason, message})
+     */
+    fun requestRoute(json: String) {
+        val data = try { JSONObject(json) } catch (_: Exception) { return }
+        val requestId = data.optString("requestId")
+        fun result(value: JSONObject) {
+            value.put("requestId", requestId)
+            activity.runOnUiThread { (activity as? WebActivity)?.onKakaoRoute(value) }
+        }
+        if (!ready) { result(JSONObject().put("ok", false).put("reason", "not_ready")); return }
+        fun parsePoint(array: JSONArray?): KNPOI? {
+            val lat = array?.optDouble(0, Double.NaN) ?: Double.NaN
+            val lon = array?.optDouble(1, Double.NaN) ?: Double.NaN
+            if (lat !in 33.0..39.5 || lon !in 124.0..132.0) return null
+            val p = KNSDK.convertWGS84ToKATEC(lon, lat)
+            return KNPOI("", p.x.toInt(), p.y.toInt(), "")
+        }
+        val start = parsePoint(data.optJSONArray("start"))
+        val goal = parsePoint(data.optJSONArray("end"))
+        val raw = data.optJSONArray("waypoints") ?: JSONArray()
+        if (start == null || goal == null || raw.length() > 5) { result(JSONObject().put("ok", false).put("reason", "invalid_points")); return }
+        val vias = mutableListOf<KNPOI>()
+        for (i in 0 until raw.length()) {
+            val p = parsePoint(raw.optJSONArray(i)) ?: run { result(JSONObject().put("ok", false).put("reason", "invalid_points")); return }
+            vias.add(p)
+        }
+        // 과금 막이 — 경로 만들기·탐색 2건. 한도면 보내지 않는다
+        if (!KakaoQuota.tryUse(activity, 2)) {
+            result(JSONObject().put("ok", false).put("reason", "quota").put("message", KakaoQuota.BLOCKED_MESSAGE)); return
+        }
+        val priority = if (data.optString("priority") == "distance") KNRoutePriority.KNRoutePriority_Distance else KNRoutePriority.KNRoutePriority_Recommand
+        try {
+            KNSDK.makeTripWithStart(start, goal, vias.takeIf { it.isNotEmpty() }) { error, trip ->
+                if (error != null || trip == null) { result(JSONObject().put("ok", false).put("reason", "trip_failed")); return@makeTripWithStart }
+                trip.routeWithPriority(priority, 0) { routeError, routes ->
+                    val route = routes?.firstOrNull()
+                    if (routeError != null || route == null) { result(JSONObject().put("ok", false).put("reason", "route_failed")); return@routeWithPriority }
+                    try {
+                        val coordinates = JSONArray()
+                        for (point in route.routePolylineWGS84() ?: emptyList()) {
+                            val lon = point["x"]?.toDouble() ?: continue
+                            val lat = point["y"]?.toDouble() ?: continue
+                            if (lat in 33.0..39.5 && lon in 124.0..132.0) coordinates.put(JSONArray().put(lat).put(lon))
+                        }
+                        if (coordinates.length() < 2) { result(JSONObject().put("ok", false).put("reason", "empty_route")); return@routeWithPriority }
+                        result(JSONObject().put("ok", true).put("coordinates", coordinates)
+                            .put("distanceM", route.totalDist).put("durationSec", route.totalTime))
+                    } catch (e: Throwable) { result(JSONObject().put("ok", false).put("reason", "read_failed")) }
+                }
+            }
+        } catch (e: Throwable) { result(JSONObject().put("ok", false).put("reason", "request_failed")) }
+    }
+
     fun requestPreview(json: String) {
         pendingPreview = json
         val generation = ++previewGeneration
@@ -174,6 +230,10 @@ class KakaoEmbeddedMap(private val activity: Activity) : FrameLayout(activity) {
             val p = parsePoint(raw.optJSONArray(i))
             if (p == null) { result(JSONObject().put("ok", false).put("reason", "invalid_points")); return }
             vias.add(p)
+        }
+        // 과금 막이 — 경로 만들기·탐색 2건. 한도면 보내지 않는다
+        if (!KakaoQuota.tryUse(activity, 2)) {
+            result(JSONObject().put("ok", false).put("reason", "quota").put("message", KakaoQuota.BLOCKED_MESSAGE)); return
         }
         runCatching { map?.javaClass?.getMethod("removeRoutesAll")?.invoke(map); map?.requestRender() }
         result(JSONObject().put("pending", true))
@@ -372,6 +432,8 @@ class KakaoEmbeddedMap(private val activity: Activity) : FrameLayout(activity) {
             }
         }
         val vias: MutableList<KNPOI> = required.mapIndexedTo(mutableListOf()) { i, p -> poi(if (legStart != null && p == legStart && i == 0) "출발지" else "경유점 ${i + 1}", p) }
+        // 과금 막이 — 경로 만들기·탐색·안내 시작 3건. 한도면 보내지 않는다
+        if (!KakaoQuota.tryUse(activity, 3)) return report("failed", KakaoQuota.BLOCKED_MESSAGE)
         report("searching", "카카오 경로 탐색 중…")
         try {
             KNSDK.makeTripWithStart(poi("현재 위치", here.latitude to here.longitude), poi("목적지", goal), vias.takeIf { it.isNotEmpty() }) { error, trip ->
@@ -482,9 +544,14 @@ class KakaoEmbeddedMap(private val activity: Activity) : FrameLayout(activity) {
         guidance.guideStateDelegate = forwarding<KNGuidance_GuideStateDelegate>(nv, true) { name, all ->
             when (name) {
                 "guidanceRouteChanged" -> recordRouteUpdate(all.getOrNull(3) as? KNRoute, "route_changed", all.getOrNull(5)?.toString())
+                    .also { countSdkRequest() }
                 "guidanceDidUpdateRoutes" -> recordRouteUpdate((all.getOrNull(1) as? List<*>)?.firstOrNull() as? KNRoute, "routes_updated", null)
-                "guidanceCheckingRouteChange", "guidanceOutOfRoute", "guidanceRouteUnchanged", "guidanceRouteUnchangedWithError" ->
+                    .also { countSdkRequest() }
+                "guidanceCheckingRouteChange", "guidanceOutOfRoute", "guidanceRouteUnchanged", "guidanceRouteUnchangedWithError" -> {
                     runCatching { KakaoTripRecorder.recordEvent(activity, name + (all.getOrNull(1)?.let { ":$it" } ?: "")) }.onFailure { KakaoTripRecorder.reportFailure(it) }
+                    // 재탐색 확인은 서버에 물을 수 있어 1건으로 센다 (과금 막이 — 넉넉하게)
+                    if (name == "guidanceCheckingRouteChange") countSdkRequest()
+                }
             }
         }
         guidance.locationGuideDelegate = forwarding<KNGuidance_LocationGuideDelegate>(nv, true) { name, all ->
@@ -518,6 +585,17 @@ class KakaoEmbeddedMap(private val activity: Activity) : FrameLayout(activity) {
             return report("failed", "카카오 안내 화면을 시작하지 못했습니다.")
         }
         report("started", "카카오 안내 중")
+    }
+
+    /** 안내 중 카카오가 스스로 한 재탐색·경로 갱신도 센다 — 한도를 넘으면 안내를 멈춘다 (과금 막이) */
+    private fun countSdkRequest() {
+        if (KakaoQuota.note(activity)) return
+        activity.runOnUiThread {
+            if (!guiding) return@runOnUiThread
+            guideGeneration++
+            endGuide("quota_limit", stopRecording = true, notifyWeb = false)
+            report("failed", KakaoQuota.BLOCKED_MESSAGE)
+        }
     }
 
     private fun endGuide(reason: String, stopRecording: Boolean, notifyWeb: Boolean) {

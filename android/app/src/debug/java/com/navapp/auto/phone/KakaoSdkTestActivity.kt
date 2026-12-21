@@ -396,6 +396,8 @@ class KakaoSdkTestActivity : AppCompatActivity() {
                 start = KNPOI("\ud604\uc7ac \uc704\uce58", origin.x.toInt(), origin.y.toInt(), "")
                 goal = KNPOI("\ubaa9\uc801\uc9c0", destination.x.toInt(), destination.y.toInt(), "")
             }
+            // 과금 막이 — 경로 만들기·탐색·안내 시작 3건. 한도면 보내지 않는다
+            if (!KakaoQuota.tryUse(this, 3)) { output.text = KakaoQuota.BLOCKED_MESSAGE; Toast.makeText(this, KakaoQuota.BLOCKED_MESSAGE, Toast.LENGTH_LONG).show(); useSimulation = true; return@setOnClickListener }
             val isSimulation = useSimulation
             useSimulation = true
             val naviView = KNNaviView(this).apply { visibility = View.GONE }
@@ -506,6 +508,13 @@ class KakaoSdkTestActivity : AppCompatActivity() {
                                     runCatching { forward.invoke(naviView, *forwarded) }
                                 }
                                 try {
+                                    // 과금 막이 — 카카오가 스스로 한 재탐색·경로 갱신도 세고, 한도를 넘으면 안내를 멈춘다
+                                    if (method.name in setOf("guidanceRouteChanged", "guidanceDidUpdateRoutes", "guidanceCheckingRouteChange") &&
+                                        !KakaoQuota.note(this@KakaoSdkTestActivity)) runOnUiThread {
+                                        runCatching { KNSDK.sharedGuidance()?.stop() }
+                                        output.text = KakaoQuota.BLOCKED_MESSAGE
+                                        Toast.makeText(this@KakaoSdkTestActivity, KakaoQuota.BLOCKED_MESSAGE, Toast.LENGTH_LONG).show()
+                                    }
                                     when (method.name) {
                                         "guidanceRouteChanged" -> recordRouteUpdate(callbackArgs.getOrNull(3) as? com.kakaomobility.knsdk.trip.kntrip.knroute.KNRoute, "route_changed", callbackArgs.getOrNull(5)?.toString())
                                         "guidanceDidUpdateRoutes" -> {

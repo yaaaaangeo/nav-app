@@ -123,7 +123,7 @@ test('확정 경로(📌) — 그림 기호는 파일 이름에서 뺀다', () =
 test('배선 — 엑셀과 빈 기록 알림은 같은 이름 규칙, 앱에는 tripLog 표시', () => {
   const dl = extractFunction('downloadTodayLog');
   assert.match(dl, /XLSX\.writeFile\(wb, tripLogFileName\('xlsx'\)\)/);
-  assert.match(dl, /appSave\(tripLogFileName\('xlsx'\),[\s\S]*tripLog: true \}\)/);
+  assert.match(dl, /appSave\(tripLogFileName\('xlsx'\),[\s\S]*tripLog: true,[\s\S]*kakaoSessions:[^}]*\}\)/);
   assert.doesNotMatch(dl, /tripLogFileName\('csv'\)/);
   assert.match(dl, /empty: true, name: tripLogFileName\('xlsx'\)/);
   assert.doesNotMatch(dl, /'주행기록_' \+/);

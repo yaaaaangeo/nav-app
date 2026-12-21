@@ -85,6 +85,53 @@ object KakaoTripRecorder {
         return id
     }
 
+    private fun dir(context: Context) = File(context.applicationContext.filesDir, "kakao-trips")
+
+    /**
+     * 엑셀에 넣을 기록 — 아직 엑셀로 내보내지 않은 세션 전부 (시작 순).
+     * 안내 중이 아닌데 열려 있는 세션(앱을 나가 안내가 끊긴 경우)은 여기서 닫는다 — 다음 주행이 새 기록으로 시작되게.
+     */
+    @Synchronized fun exportable(context: Context, guiding: Boolean): List<KakaoTripSheets.Session> {
+        if (!guiding && activeSession(context) != null) { recordEvent(context, "closed_for_export"); stop(context) }
+        val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jsonl") }?.sortedBy { it.lastModified() } ?: return emptyList()
+        return files.map { f ->
+            val bytes = f.length()
+            // 읽는 동안 안내가 계속 쓰더라도 지금까지 쓴 만큼만 넣는다 (archive 가 같은 길이로 잘라 옮긴다)
+            val buf = ByteArray(bytes.toInt()).also { b -> java.io.DataInputStream(f.inputStream()).use { it.readFully(b) } }
+            val text = String(buf, Charsets.UTF_8)
+            KakaoTripSheets.Session(f.name.removeSuffix(".jsonl"), text.lineSequence().filter { it.isNotBlank() }, bytes)
+        }
+    }
+
+    /** 아직 엑셀로 보내지 않은 카카오 안내 기록 수 (세션 = 안내 한 번) — 헤더 📥 주행기록지 버튼 색에 쓴다 */
+    @Synchronized fun pendingCount(context: Context): Int =
+        dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jsonl") && f.length() > 0 }?.size ?: 0
+
+    /**
+     * 엑셀로 저장한 만큼을 exported/ 로 옮긴다 — 원본은 지우지 않고 보관한다.
+     * 내보낸 뒤에 더 쓴 줄(안내 중)은 시작 줄과 함께 남겨 다음 엑셀에 들어가게 한다.
+     */
+    @Synchronized fun archive(context: Context, sessions: Map<String, Long>) {
+        val out = File(dir(context), "exported").apply { mkdirs() }
+        sessions.forEach { (id, bytes) ->
+            val f = File(dir(context), "$id.jsonl")
+            if (!f.isFile || bytes <= 0) return@forEach
+            val all = f.readBytes()
+            val cut = bytes.toInt().coerceAtMost(all.size)
+            FileOutputStream(File(out, "$id.jsonl"), true).use { it.write(all, 0, cut); it.fd.sync() }
+            if (cut >= all.size) { f.delete(); return@forEach }
+            val nlAt = all.indexOf('\n'.code.toByte()).let { if (it < 0) all.size else it }
+            val first = String(all, 0, nlAt, Charsets.UTF_8)
+            val rest = all.copyOfRange(cut, all.size)
+            val tmp = File(dir(context), "$id.jsonl.tmp")
+            FileOutputStream(tmp).use { s ->
+                if (first.contains("\"type\":\"start\"")) s.write((first + "\n").toByteArray(Charsets.UTF_8))
+                s.write(rest); s.fd.sync()
+            }
+            check(tmp.renameTo(f) || run { f.delete(); tmp.renameTo(f) }) { "Could not keep the rest of $id" }
+        }
+    }
+
     private fun append(context: Context, id: String, row: JSONObject) {
         val dir = File(context.applicationContext.filesDir, "kakao-trips")
         check(dir.isDirectory || dir.mkdirs()) { "Could not create recording directory" }

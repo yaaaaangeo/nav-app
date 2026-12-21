@@ -59,7 +59,7 @@ const FUNCS = ['c14n', 'sha256Hex', 'routePackageHash', 'routePackageCode', 'rou
   'isSectorScenario', 'normalizeAngle', 'applyStartParams', 'routeArrivalBearing', 'routeEndKinked', 'lsGet', 'lsSet', 'lsRemove',
   'fmtKstTime', 'esc',
   'detectLinkDocument', 'validateCollectionPlan', 'validateMustPass', 'mustPassText', 'cpStateLoad', 'cpStateSave', 'cpItem',
-  'cpVisitLegs', 'cpMidPoints', 'cpLegObject', 'cpStartFrom', 'cpTmapOnce', 'cpSearchVisit', 'cpSearchAll', 'cpReadiness',
+  'cpVisitLegs', 'cpMidPoints', 'cpLegObject', 'cpStartFrom', 'cpTmapOnce', 'cpRouteSource', 'cpRouteName', 'cpRouteOnce', 'cpPlanLive', 'cpLockPlan', 'cpUsePlan', 'cpSearchErrorText', 'cpPlanIsToday', 'cpNoticeApplied', 'cpDropStale', 'cpSearchVisit', 'cpSearchAll', 'cpReadiness',
   'buildPackageFromPlan', 'cpImportAction', 'receiveCollectionPlanText', 'cpApplyImport', 'cpMove', 'cpToggleSkip', 'cpNowInWindow',
   'renderCollectionPlanSection', 'renderDriveResultSection',
   'passJudge', 'routeTrack', 'cpRoadClass', 'cpRouteLimits', 'cpRouteCheck', 'cpItemVisits', 'cpClockMin', 'cpEstimate', 'cpPlanAdjustments',
@@ -102,7 +102,7 @@ function makePhone(opts){
     function appPost(type, payload){ __posts.push([type, payload]); }
     function toast(t){ __toasts.push(t); }
     function alert(t){ __alerts.push(t); }
-    function renderRoutePackageBadge(){} function renderRouteManager(){} function renderChips(){}
+    function renderRoutePackageBadge(){} function renderRouteManager(){} function renderChips(){} function closeRouteManager(){ __closed.n++; } function driveRoutesAvailable(){ return false; } function openDriveRoutes(){} function clearRouteCompare(){} function cpReportFailure(){ __reported.n++; }
     function openRouteManager(keep){ managerOpened++; if (keep !== true) routeImportPreview = null; }
     function downloadBlob(text, name){ __downloads.push({ name, text }); }
     async function downloadTodayLog(options){ __logUploads.push(options); }
@@ -129,7 +129,7 @@ function makePhone(opts){
       cpStateLoad, renderCollectionPlanSection, renderDriveResultSection, validateRoutePackage, activateRoutePackage, deactivateRoutePackage,
       routePackageHash, routeFor, c14n, drSync, drOnFix, drOnOffRoute, drOnPause, drFinalize, drEvent, recoverDriveSession, buildDriveResult,
       cumulativeMeters, haversine, passJudge, routeTrack, cpRouteCheck, cpEstimate, cpPlanAdjustments, verifyPlanPackage, cpToggleSkipDir, cpItemVisits,
-      buildRoutePackage, get importPreview(){ return routeImportPreview; },
+      buildRoutePackage, get importPreview(){ return routeImportPreview; }, cpUsePlan, cpPlanLive, get closed(){ return __closed.n; }, get reported(){ return __reported.n; },
       cpDropFailedVisits, cpDirectionChecks, buildRouteCheckDoc, cpItemStatus,
       get cp(){ return CP_STATE; }, set cp(v){ CP_STATE = v; }, get cpPreview(){ return cpImportPreview; },
       get session(){ return DR_SESSION; }, get active(){ return ACTIVE_PKG; }, get managerOpened(){ return managerOpened; },
@@ -139,7 +139,7 @@ function makePhone(opts){
       doneSet, SCENARIOS,
     };
   `;
-  const ctx = { __st: storage, __posts: posts, __toasts: toasts, __fetches: fetches, __alerts: alerts, __downloads: downloads, __appMode: !!opts.appMode, __logUploads: logUploads,
+  const ctx = { __closed: { n: 0 }, __reported: { n: 0 }, __st: storage, __posts: posts, __toasts: toasts, __fetches: fetches, __alerts: alerts, __downloads: downloads, __appMode: !!opts.appMode, __logUploads: logUploads,
     __sc: JSON.parse(JSON.stringify(opts.scenarios || baseScenarios())), __tmap: opts.tmap || roadTmap(),
     Math, Number, Array, isFinite, String, Object, Set, Map, JSON, Date: FakeDate, URLSearchParams, URL, Promise, Uint32Array,
     crypto: { getRandomValues: a => { for (let i = 0; i < a.length; i++) a[i] = 987654321 + i; return a; } },
@@ -370,9 +370,12 @@ test('TMAP 경로 만들기·검증 → 확정 — 계획 연결 정보가 패�
   }
   assert.ok(v.code);
   const html = p.renderCollectionPlanSection();
-  assert.match(html, /통과 100%/);
+  assert.match(html, /경로 (\d+)\/\1/);
+  assert.match(html, /모든 방문 경로가 추천 도로를 지나는 것을 확인/);
   assert.match(html, /권장 \d\d:\d\d~\d\d:\d\d/);
-  assert.match(html, /이유: /);
+  // 주행자는 추천 계획을 바꿀 수 없다 — 순서·빼기·방향 빼기·지우기 버튼이 없다
+  assert.doesNotMatch(html, /cp-up|cp-down|cp-skip|cp-skipdir|cp-drop-failed|cp-clear/);
+  assert.match(html, /순서·구간은 태블릿에서 바꿀 수 없습니다/);
   assert.match(html, /TMAP 합계 \d+\.\dkm/);
   // Android 공용 시험 파일 (계획 연결 패키지)
   const text = JSON.stringify(pkg, null, 1) + '\n';
@@ -394,6 +397,55 @@ test('첫 TMAP 경로가 추천 도로를 비켜 가면 경유점을 늘려 다�
   assert.ok(p.cpReadiness(p.cp).ok);
 });
 
+test('이 계획 쓰기 한 번 — 받기 → 경로 만들기 → 검증 → 확정까지 묻지 않고 끝난다 · 같은 계획은 다시 하지 않는다', async () => {
+  const p = makePhone();
+  assert.strictEqual(p.receiveRoutePackageText(PLAN_TEXT, 'collectionplan.json'), true);
+  assert.ok(p.cpPreview);
+  assert.match(p.renderCollectionPlanSection(), /data-rp="cp-use">이 계획 쓰기/);
+  await p.cpUsePlan();
+  assert.ok(p.active, '확정 경로가 켜졌다');
+  assert.strictEqual(p.scKey, 'P');
+  assert.ok(p.cpPlanLive());
+  assert.strictEqual(p.closed, 1, '경로 관리 창을 닫는다');
+  eq(p.alerts, []);
+  assert.ok(p.toasts.some(t => /주행 경로를 정했습니다/.test(t)));
+  assert.doesNotMatch(p.renderCollectionPlanSection(), /data-rp="cp-use"/);
+  // 같은 파일을 또 받으면 — 이미 주행 중이라고만 알리고 버튼이 없다
+  const n = p.fetches.length;
+  p.receiveRoutePackageText(PLAN_TEXT, 'collectionplan.json');
+  assert.match(p.renderCollectionPlanSection(), /이미 이 계획으로 주행 중입니다/);
+  assert.doesNotMatch(p.renderCollectionPlanSection(), /data-rp="cp-use"/);
+  assert.strictEqual(p.fetches.length, n);
+});
+
+test('이 계획 쓰기 — 그대로 달릴 수 없으면 확정하지 않고 관리자에게 알린 뒤 주행자에게 기다리라고만 한다', async () => {
+  const p = makePhone({ tmap: roadTmap({ shift: () => true }) });
+  p.receiveRoutePackageText(PLAN_TEXT, 'collectionplan.json');
+  await p.cpUsePlan();
+  assert.strictEqual(p.active, null);
+  assert.strictEqual(p.reported, 1);
+  assert.strictEqual(p.alerts.length, 1);
+  assert.match(p.alerts[0], /쓸 수 없습니다[\s\S]*관리자에게 자동으로 알렸습니다 — 다른 계획을 고르세요/);
+  // 쓸 수 없는 계획은 남기지 않는다 — 받기 전 상태(계획 없음)로 돌아간다
+  assert.strictEqual(p.cp, null);
+  assert.strictEqual(p.renderCollectionPlanSection(), '');
+});
+
+test('오늘 계획이 아니면 — 쓰지 못하고 다른 계획을 고르라고만 한다 (이 계획 쓰기 버튼 없음)', async () => {
+  const p = makePhone();
+  const html0 = (p.receiveRoutePackageText(PLAN_TEXT), p.renderCollectionPlanSection());
+  assert.match(html0, /data-rp="cp-use"/);
+  p.clock.t += 24 * 3600 * 1000;   // 다음 날
+  const html = p.renderCollectionPlanSection();
+  assert.match(html, /오늘\(2026-09-18\) 계획이 아니라 쓸 수 없습니다\. 다른 계획을 고르세요/);
+  assert.doesNotMatch(html, /data-rp="cp-use"/);
+  await p.cpUsePlan();
+  assert.strictEqual(p.cp, null);
+  assert.strictEqual(p.active, null);
+  assert.match(p.alerts[0], /오늘 계획이 아니라 쓸 수 없습니다/);
+  assert.strictEqual(p.fetches.length, 0);
+});
+
 test('끝내 추천 도로를 지나지 않으면 "검증 실패" — 확정하지 않는다 · 반대 방향도 실패', async () => {
   const p = makePhone({ tmap: roadTmap({ shift: () => true }) });
   p.receiveCollectionPlanText(PLAN_TEXT); p.cpApplyImport();
@@ -401,8 +453,9 @@ test('끝내 추천 도로를 지나지 않으면 "검증 실패" — 확정하�
   assert.strictEqual(r.unverified.length, p.cpVisitLegs(p.cp).length);
   assert.ok(Object.values(p.cp.cands).every(c => c.attempt === 1 || !c.check.ok));
   assert.throws(() => p.buildPackageFromPlan(p.cp, new Date(p.clock.t)), /필수 구간 검증/);
-  assert.match(p.renderCollectionPlanSection(), /재탐색/);
-  assert.match(p.renderCollectionPlanSection(), /data-rp="cp-lock" disabled/);
+  assert.match(p.renderCollectionPlanSection(), /🔁 다시 시도/);
+  assert.match(p.renderCollectionPlanSection(), /그대로 쓸 수 없습니다/);
+  assert.doesNotMatch(p.renderCollectionPlanSection(), /data-rp="cp-lock"/);
   const rev = makePhone({ tmap: roadTmap({ reverse: () => true }) });
   rev.receiveCollectionPlanText(PLAN_TEXT); rev.cpApplyImport();
   await rev.cpSearchAll();
@@ -578,7 +631,7 @@ test('주행 화면·앱 연결에 세션이 이어져 있다', () => {
   assert.match(extractFunction('togglePlay'), /drOnPause\(isPlaying\);\s*drSync\(\);/);
   assert.match(extractFunction('enterApp'), /CP_STATE = cpStateLoad\(\);\s*recoverDriveSession\(\);/);
   assert.match(HTML, /onGuidance\(json\)\{[\s\S]*?d\.finished && legs\[legIdx\]\) doneSet\.add\(legIdx\)[\s\S]*?drSync\(\)/);
-  assert.match(extractFunction('onRouteManagerAction'), /'cp-search', 'cp-research', 'cp-lock'/);
+  assert.match(extractFunction('onRouteManagerAction'), /'cp-search', 'cp-research', 'cp-retry-failed', 'cp-lock'/);
   assert.doesNotMatch(extractFunction('renderCollectionPlanSection'), /QR|업로드|서버/);
   const web = fs.readFileSync(path.join(ROOT, 'android/app/src/main/kotlin/com/navapp/auto/phone/WebActivity.kt'), 'utf8');
   assert.match(web, /startsWith\("driveresult_"\) \|\| it\.startsWith\("routecheck_"\) \}\) \{ saveDriveResult\(d\); return \}/);
@@ -833,6 +886,6 @@ test('구간·방향별 탐색 결과 파일 — 확정·주행하지 않아도 
   assert.ok(doc.directionChecks.length === PLAN.items.length * 2 || doc.directionChecks.length > 0);
   assert.ok(doc.directionChecks.every(d => d.result === 'direction_unreachable'), '반대로만 지나는 경로 — 모든 방향 실패로 기록');
   assert.ok(!JSON.stringify(doc).includes('SECRET-APPKEY') && !JSON.stringify(doc).includes('홍길동'));
-  assert.match(p.renderCollectionPlanSection(), /탐색 결과 보내기/);
+  assert.match(p.renderCollectionPlanSection(), /관리자에게 자동으로 알렸습니다/);
   assert.match(p.renderCollectionPlanSection(), /\[경로 탐색 실패\]/);
 });

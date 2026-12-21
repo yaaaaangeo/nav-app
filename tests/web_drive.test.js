@@ -6,7 +6,7 @@ const { webcrypto } = require('node:crypto');
 
 function fixture() {
   const records = new Map(), requests = [], notices = [];
-  let tokenCallback, pickerCallback, failUpload = false, existing = false, folderName = '1호차', pickerCount = 0;
+  let tokenCallback, pickerCallback, failUpload = false, existing = false, folderName = '2. 주행 기록', parentName = null, pickerCount = 0;
   const local = new Map();
   const db = { close() {}, createObjectStore() {}, transaction() {
     const tx = { objectStore() { return {
@@ -27,18 +27,19 @@ function fixture() {
     localStorage: { getItem:k=>local.get(k) || null, setItem:(k,v)=>local.set(k,v) } };
   const fetch = async (url, options) => { requests.push({url, options});
     if (url.includes('/upload/')) return {ok: !failUpload, status: 503, json: async () => ({id:'uploaded'})};
-    if (url.includes('/drive/v3/files/folder?')) return {ok:true, json:async()=>({id:'folder', name:folderName,
+    if (url.includes('/drive/v3/files/folder?')) return {ok:true, json:async()=>({id:'folder', name:folderName, parents:['parent'],
       mimeType:'application/vnd.google-apps.folder', capabilities:{canAddChildren:true}})};
+    if (url.includes('/drive/v3/files/parent?')) return parentName ? {ok:true, json:async()=>({name:parentName})} : {ok:false, status:404, json:async()=>({})};
     return {ok:true, json: async () => ({files: existing ? [{id:'already'}] : []})}; };
   vm.runInNewContext(fs.readFileSync(require.resolve('../web-drive.js'), 'utf8'),
     { window, google, gapi: window.gapi, indexedDB, fetch, crypto: webcrypto, Blob, console, setTimeout });
   return { drive: window.WebDrive, records, requests, notices,
-    fail(value) { failUpload=value; }, existing(value) { existing=value; }, folderName(value) { folderName=value; },
+    fail(value) { failUpload=value; }, existing(value) { existing=value; }, folderName(value) { folderName=value; }, parentName(value) { parentName=value; },
     pickerCount(){ return pickerCount; },
     connect(vehicle='토레스 1호차') { const before=pickerCount; window.WebDrive.connect(vehicle); tokenCallback({access_token:'test', expires_in:3600});
       if (pickerCount > before) pickerCallback({action:'picked', docs:[{id:'folder'}]}); } };
 }
-const tick = () => new Promise(r => setTimeout(r, 30));
+const tick = () => new Promise(r => setTimeout(r, 120));   // 폴더 확인(부모 폴더까지 읽기)·전송이 끝날 때까지
 
 test('대기 파일이 없으면 전송 완료 대신 파일이 없다고 알린다', async () => {
   const f=fixture(); f.connect(); await tick();
@@ -80,30 +81,43 @@ test('차량 폴더는 기억하고 다른 호차 기록은 그 폴더로 보내
   assert.equal(f.pickerCount(),1); assert.ok(f.records.has('two'));
 });
 
-test('선택 차량과 다른 이름의 폴더에는 보내지 않는다', async () => {
-  const f=fixture(); f.folderName('2호차');
+test('차량 폴더 안의 2. 주행 기록 폴더만 받는다 — 차량 폴더나 다른 폴더는 거절', async () => {
+  for (const name of ['1호차', '3. SSD 용량 사진']) {
+    const f=fixture(); f.folderName(name);
+    await f.drive.enqueue('one','one.json','application/json',new Blob(['1']),'토레스 1호차');
+    f.connect(); await tick();
+    assert.equal(f.records.size,1);
+    assert.equal(f.requests.filter(r => r.url.includes('/upload/')).length,0);
+    assert.ok(f.notices.some(x => x.includes("Torres/1호차 안의 '2. 주행 기록' 폴더")), name);
+  }
+  const g=fixture(); g.folderName('2.주행기록'); g.parentName('1호차');   // 띄어쓰기는 달라도 된다
+  await g.drive.enqueue('one','one.json','application/json',new Blob(['1']),'토레스 1호차');
+  g.connect(); await tick();
+  assert.equal(g.records.size,0);
+});
+
+test('다른 차량의 2. 주행 기록 폴더에는 보내지 않는다', async () => {
+  const f=fixture(); f.parentName('2호차');
   await f.drive.enqueue('one','one.json','application/json',new Blob(['1']),'토레스 1호차');
   f.connect(); await tick();
   assert.equal(f.records.size,1);
-  assert.equal(f.requests.filter(r => r.url.includes('/upload/')).length,0);
-  assert.ok(f.notices.some(x => x.includes('1호차 폴더')));
+  assert.ok(f.notices.some(x => x.includes('2호차 폴더가 아니라')));
 });
 
-test('아이오닉은 아이오닉1호차 폴더만 받고, 같은 번호 토레스 기록은 보내지 않는다', async () => {
-  const f=fixture(); f.folderName('아이오닉1호차');
+test('아이오닉 1호차는 아이오닉 기록만 보내고, 같은 번호 토레스 기록은 남긴다', async () => {
+  const f=fixture(); f.parentName('1호차');
   await f.drive.enqueue('torres','t.xlsx','application/octet-stream',new Blob(['t']),'토레스 1호차');
   await f.drive.enqueue('ioniq','i.xlsx','application/octet-stream',new Blob(['i']),'아이오닉 1호차');
   f.connect('아이오닉 1호차'); await tick();
   assert.ok(f.records.has('torres')); assert.ok(!f.records.has('ioniq'));
-  const g=fixture(); g.folderName('1호차');   // 예전 토레스 이름의 폴더는 아이오닉이 쓸 수 없다
-  await g.drive.enqueue('ioniq','i.xlsx','application/octet-stream',new Blob(['i']),'아이오닉 1호차');
-  g.connect('아이오닉 1호차'); await tick();
-  assert.ok(g.records.has('ioniq'));
-  assert.ok(g.notices.some(x => x.includes('아이오닉1호차 폴더')));
+  const h=fixture(); h.parentName('아이오닉1호차');   // 예전 이름의 차량 폴더 안이어도 받는다
+  await h.drive.enqueue('ioniq','i.xlsx','application/octet-stream',new Blob(['i']),'아이오닉 1호차');
+  h.connect('아이오닉 1호차'); await tick();
+  assert.ok(!h.records.has('ioniq'));
 });
 
 test('예전 키(1호차)로 대기 중이던 기록은 토레스 1호차 폴더로 보낸다', async () => {
-  const f=fixture(); f.folderName('토레스1호차');
+  const f=fixture();
   f.records.set('old',{id:'old',name:'old.xlsx',vehicle:'1호차',mime:'application/octet-stream',data:new Blob(['o'])});
   f.connect('토레스 1호차'); await tick();
   assert.equal(f.records.size,0);

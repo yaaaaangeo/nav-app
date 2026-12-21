@@ -17,8 +17,14 @@
   function sameVehicle(stored, key) {
     try { return !!stored && vehicleKey(stored) === key; } catch (_) { return false; }
   }
-  /** 토레스의 예전 키·폴더 이름 ('토레스1호차' → '1호차') — 다른 차종은 없음 */
+  /** 토레스의 예전 키 ('토레스1호차' → '1호차') — 대기열·기억한 폴더에 남아 있을 수 있음. 다른 차종은 없음 */
   function legacyKey(key) { return key.indexOf('토레스') === 0 ? key.slice(3) : null; }
+  /** 드라이브 폴더 이름: 차종 폴더(Torres·Ioniq) 아래의 'N호차' ('아이오닉1호차' → '1호차') */
+  function numberFolder(key) { const m = key.match(/(\d+호차)$/); return m ? m[1] : key; }
+  const ROOT_FOLDERS = { '토레스': 'Torres', '아이오닉': 'Ioniq' };
+  /** 차량 폴더 아래 주행기록을 두는 하위 폴더 (사람이 만들어 둔 이름) */
+  const LOG_FOLDER = '2. 주행 기록';
+  function modelOf(key) { return key.replace(/\d+호차$/, ''); }
   function rememberedFolders() {
     try { return JSON.parse(root.localStorage.getItem(FOLDERS_KEY) || '{}') || {}; } catch (_) { return {}; }
   }
@@ -106,12 +112,21 @@
     }
   }
   async function useFolder(id, vehicle) {
-    const meta = await request('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?fields=id,name,mimeType,trashed,capabilities(canAddChildren)');
+    const meta = await request('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) + '?fields=id,name,mimeType,trashed,parents,capabilities(canAddChildren)');
     if (meta.trashed || meta.mimeType !== 'application/vnd.google-apps.folder' || !meta.capabilities || meta.capabilities.canAddChildren !== true)
       throw new Error('선택한 폴더에 기록을 추가할 수 없습니다.');
-    const label = String(meta.name || '').replace(/\s+/g, '');
-    // 폴더 이름은 차량 키와 같아야 한다 (토레스는 예전 이름 '1호차' 폴더도 받는다)
-    if (label !== vehicle && label !== legacyKey(vehicle)) throw new Error(vehicle + ' 폴더를 선택해 주세요.');
+    // 고르는 폴더는 차량 폴더 안의 '2. 주행 기록' (Torres/1호차/2. 주행 기록) — 띄어쓰기·점은 달라도 된다
+    const squash = v => String(v || '').replace(/[\s.·_\-]+/g, '');
+    const where = (ROOT_FOLDERS[modelOf(vehicle)] ? ROOT_FOLDERS[modelOf(vehicle)] + '/' : '') + numberFolder(vehicle) + ' 안의 \'' + LOG_FOLDER + '\'';
+    if (squash(meta.name) !== squash(LOG_FOLDER)) throw new Error(where + ' 폴더를 선택해 주세요.');
+    // 다른 차량의 '2. 주행 기록' 을 고르지 않게, 부모 폴더 이름을 읽을 수 있으면 확인한다 (읽을 수 없으면 넘어간다)
+    if (meta.parents && meta.parents[0]) {
+      let parentName = null;
+      try { parentName = String((await request('https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(meta.parents[0]) + '?fields=name')).name || ''); }
+      catch (_) { parentName = null; }
+      if (parentName && squash(parentName) !== numberFolder(vehicle) && squash(parentName) !== vehicle)
+        throw new Error(parentName.trim() + ' 폴더가 아니라 ' + where + ' 폴더를 선택해 주세요.');
+    }
     rememberFolder(vehicle, meta.id);
     folder = meta.id; connectedVehicle = vehicle;
     if (root.webDriveNotice) root.webDriveNotice(vehicle + ' 폴더에 연결했습니다.');
@@ -141,7 +156,7 @@
           const view = new google.picker.DocsView(google.picker.ViewId.FOLDERS)
             .setIncludeFolders(true).setSelectFolderEnabled(true).setMode(google.picker.DocsViewMode.LIST);
           new google.picker.PickerBuilder().addView(view).setOAuthToken(token).setDeveloperKey(API_KEY).setAppId(APP_ID)
-            .setTitle(requestedVehicle + ' 주행 기록 폴더 선택').setCallback(data => {
+            .setTitle(requestedVehicle + ' — ' + numberFolder(requestedVehicle) + ' 안의 \'' + LOG_FOLDER + '\' 폴더 선택').setCallback(data => {
               if (data.action !== google.picker.Action.PICKED || !data.docs || !data.docs[0]) return;
               useFolder(data.docs[0].id, requestedVehicle).catch(e => {
                 lastResult = String(e && e.message || '폴더 확인에 실패했습니다.');

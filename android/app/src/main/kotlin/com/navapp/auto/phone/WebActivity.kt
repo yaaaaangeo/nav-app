@@ -49,8 +49,11 @@ class WebActivity : WebActivityBase() {
     private var kakaoMap: View? = null
     private var kakaoMoveTo: java.lang.reflect.Method? = null
     private var kakaoGuiding = false
+    @Volatile private var kakaoSheets: String? = null
     private var kakaoDark = false   // 웹 화면 테마 — 카카오 지도를 나중에 만들어도 같은 테마로
     private var forwardingMapGesture = false
+    /** 웹의 창(팝업·설정 메뉴)이 지도 위에 떠 있다 — 그동안은 지도 칸 터치를 카카오 지도로 넘기지 않는다 */
+    @Volatile private var mapTouchBlocked = false
     private var lastFixSent: Location? = null
     private var lastLegKey: String? = null
     private var lastGuidance: Boolean? = null
@@ -296,6 +299,8 @@ class WebActivity : WebActivityBase() {
         @JavascriptInterface fun logAppend(json: String): Boolean = runCatching { AppState.tripLog.append(json) }.getOrDefault(false)
         @JavascriptInterface fun logAll(): String = runCatching { AppState.tripLog.allJson() }.getOrDefault("[]")
         @JavascriptInterface fun logCount(): Int = runCatching { AppState.tripLog.count() }.getOrDefault(0)
+        /** 아직 엑셀로 보내지 않은 카카오 안내 기록 수 */
+        @JavascriptInterface fun kakaoTripPending(): Int = runCatching { KakaoTripRecorder.pendingCount(this@WebActivity) }.getOrDefault(0)
         @JavascriptInterface fun logDeleteUpTo(upTo: String): Int = runCatching { AppState.tripLog.deleteUpTo(upTo) }.getOrDefault(0)
         @JavascriptInterface fun logDeleteIds(json: String): Int = runCatching {
             val arr = org.json.JSONArray(json)
@@ -309,6 +314,76 @@ class WebActivity : WebActivityBase() {
         @JavascriptInterface fun kakaoAvailable(): Boolean = debuggable()
         /** 태블릿의 다크 모드 설정 — 웹 화면 테마 '자동'이 따른다 */
         @JavascriptInterface fun systemDark(): Boolean = isSystemDark()
+        /**
+         * 카카오 안내 기록을 엑셀 시트로 — 주행기록 엑셀에 시트로 덧붙인다.
+         * 기록이 길면 몇 초 걸려 화면이 멈추지 않게 따로 만든다: Start → (다 되면 웹에 onKakaoTripSheets) → Take 로 받는다.
+         */
+        @JavascriptInterface fun kakaoTripSheetsStart(): Boolean {
+            val guiding = kakaoGuiding
+            Thread {
+                val text = try {
+                    val sessions = KakaoTripRecorder.exportable(this@WebActivity, guiding)
+                    if (sessions.isEmpty()) "" else KakaoTripSheets.build(sessions).toString()
+                } catch (e: Throwable) { Log.w(TAG, "카카오 기록 시트 만들기 실패", e); "" }
+                kakaoSheets = text
+                web.post { call("onKakaoTripSheets", JSONObject()) }
+            }.start()
+            return true
+        }
+        @JavascriptInterface fun kakaoTripSheetsTake(): String = (kakaoSheets ?: "").also { kakaoSheets = null }
+
+        /**
+         * 📣 관리자 알림 — 계획·확정 경로를 적용했다는 기록(JSON)을 드라이브 <n>호차/1. 추천 시나리오 에 올린다.
+         * 관리자 PC 의 Route Viewer 가 이 파일(routeapplied_*.json)을 보고 윈도우 알림을 띄운다. 결과 → onRouteAppliedNotice({noticeId, ok})
+         */
+        @JavascriptInterface fun routeAppliedNotice(json: String): Boolean {
+            val d = runCatching { JSONObject(json) }.getOrNull() ?: return false
+            val noticeId = d.optString("noticeId")
+            if (d.optString("format") != "nav-app-route-applied" || !Regex("^[A-Za-z0-9._-]{4,80}$").matches(noticeId)) return false
+            val vehicle = d.optString("vehicle").ifBlank { AppState.session?.first.orEmpty() }
+            if (vehicle.isBlank()) return false
+            d.put("vehicle", vehicle)
+            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Seoul") }.format(java.util.Date())
+            val name = "routeapplied_${vehicle.replace(Regex("\\s+"), "")}_${stamp}_$noticeId.json"
+            val bytes = d.toString(2).toByteArray(Charsets.UTF_8)
+            runOnUiThread {
+                DriveUploader.upload(this@WebActivity, name, "application/json", bytes, vehicle, DriveApi.PLAN_FOLDER) { ok, msg ->
+                    Log.i(TAG, "관리자 알림 $name: $ok $msg")
+                    call("onRouteAppliedNotice", JSONObject().put("noticeId", noticeId).put("ok", ok).put("message", msg))
+                }
+            }
+            return true
+        }
+
+        /** 드라이브의 추천 경로 목록 → onDriveRoutes({ok, files | message}) */
+        @JavascriptInterface fun driveRoutesList(vehicle0: String): Boolean {
+            val vehicle = vehicle0.ifBlank { AppState.session?.first.orEmpty() }
+            if (vehicle.isBlank()) return false
+            runOnUiThread {
+                DriveUploader.listRoutes(this@WebActivity, vehicle) { ok, out ->
+                    val d = JSONObject().put("ok", ok)
+                    if (ok) d.put("files", org.json.JSONArray(out)) else d.put("message", out)
+                    call("onDriveRoutes", d)
+                }
+            }
+            return true
+        }
+
+        /** 추천 경로 파일 하나를 받아 파일로 연 것과 같은 길(onRoutePackageFile)로 넘긴다 — 실패하면 onDriveRoutes({ok:false}) */
+        @JavascriptInterface fun driveRouteFetch(id: String, name: String): Boolean {
+            if (id.isBlank()) return false
+            runOnUiThread {
+                DriveUploader.fetchRoute(this@WebActivity, id, com.navapp.auto.data.RoutePackage.MAX_BYTES) { ok, out ->
+                    if (ok) {
+                        Log.i(TAG, "드라이브 추천 경로 받음: $name (${out.length}자)")
+                        pendingRouteFile = JSONObject().put("text", out).put("name", name)
+                        deliverRouteFile()
+                    } else call("onDriveRoutes", JSONObject().put("ok", false).put("message", out))
+                }
+            }
+            return true
+        }
     }
 
     private fun handle(type: String, d: JSONObject) {
@@ -361,7 +436,14 @@ class WebActivity : WebActivityBase() {
                 .onFailure { note("Android 가 확정 경로를 받지 않았습니다: ${it.message}") }
             "routePackageClear" -> AppState.clearRoutePackage()
             "kakaoMapBounds" -> updateKakaoMap(d)
+            "kakaoMapTouch" -> { mapTouchBlocked = d.optBoolean("blocked"); if (mapTouchBlocked) forwardingMapGesture = false }
             "kakaoClearPreview" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("clearPreview").invoke(map) } }
+            "kakaoRoute" -> {
+                val map = kakaoMap
+                if (map == null) call("onKakaoRoute", JSONObject().put("requestId", d.optString("requestId")).put("ok", false).put("reason", "no_map"))
+                else runCatching { map.javaClass.getMethod("requestRoute", String::class.java).invoke(map, d.toString()) }
+                    .onFailure { call("onKakaoRoute", JSONObject().put("requestId", d.optString("requestId")).put("ok", false).put("reason", "request_failed")) }
+            }
             "kakaoPreview" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("requestPreview", String::class.java).invoke(map, d.toString()) } }
             "theme" -> {
                 kakaoDark = d.optBoolean("dark", false)
@@ -414,7 +496,7 @@ class WebActivity : WebActivityBase() {
             val y = event.y - location[1]
             // 안내 중에는 웹 지도 도구 버튼을 숨기므로 지도 칸 전체를 카카오 안내 화면이 받는다
             val toolbarWidth = if (kakaoGuiding) 0f else 64f * resources.displayMetrics.density
-            forwardingMapGesture = map != null && map.visibility == View.VISIBLE &&
+            forwardingMapGesture = !mapTouchBlocked && map != null && map.visibility == View.VISIBLE &&
                 x >= map.left && x < map.right - toolbarWidth && y >= map.top && y < map.bottom
         }
         if (forwardingMapGesture && map != null) {
@@ -431,6 +513,7 @@ class WebActivity : WebActivityBase() {
     }
 
     fun onKakaoPreview(data: JSONObject) = call("onKakaoPreview", data)
+    fun onKakaoRoute(data: JSONObject) = call("onKakaoRoute", data)
 
     /** 라이트 테마면 상태 표시줄·내비게이션 바 아이콘을 어둡게 (밝은 화면 위 흰 아이콘은 안 보인다) */
     @Suppress("DEPRECATION")
@@ -521,6 +604,12 @@ class WebActivity : WebActivityBase() {
             Toast.makeText(this, "다운로드 폴더에 저장했습니다: $name", Toast.LENGTH_LONG).show()
             val confirmExportId = d.optString("confirmExportId")
             if (drive && confirmExportId.isNotEmpty()) call("onTripLogSaved", JSONObject().put("exportId", confirmExportId))
+            // 엑셀에 넣은 카카오 안내 기록은 내보낸 것으로 옮긴다 (원본은 exported/ 에 보관) — 주행기록처럼 다음 엑셀에 다시 들어가지 않게
+            val kakao = d.optJSONArray("kakaoSessions")
+            if (drive && !test && confirmExportId.isNotEmpty() && kakao != null) runCatching {
+                KakaoTripRecorder.archive(this, (0 until kakao.length()).mapNotNull { kakao.optJSONObject(it) }
+                    .associate { it.optString("id") to it.optLong("bytes") })
+            }.onFailure { Log.w(TAG, "카카오 기록 보관 실패", it) }
             // 주행기록은 드라이브로 올라가므로 공유 창을 띄우지 않는다 (공유 창이 덮고 있으면 구글 허용 결과도 늦게 온다)
             if (!fromCar && !drive) FileSaver.share(this, r, mime, name)
         }

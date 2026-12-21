@@ -78,8 +78,9 @@ data class RoutePackage(
                 val start = point(l.optJSONObject("start"), "$at: 출발")
                 val end = point(l.optJSONObject("end"), "$at: 도착")
                 val source = l.optString("source")
-                require(source == "tmap" || source == "fixed") { "$at: source 가 틀렸습니다" }
-                if (source == "tmap") tmapTimes += time(l, "fetchedAt")
+                // kakao: 추천 수집 계획을 카카오로 탐색한 구간 — TMAP 처럼 탐색 시각이 있고 24시간 안에 만료된다
+                require(source == "tmap" || source == "kakao" || source == "fixed") { "$at: source 가 틀렸습니다" }
+                if (source == "tmap" || source == "kakao") tmapTimes += time(l, "fetchedAt")
                 val r = l.optJSONObject("route") ?: throw IllegalArgumentException("$at: 경로 좌표가 없습니다")
                 val ca = r.optJSONArray("coords")
                 require(ca != null && ca.length() in 2..MAX_COORDS) { "$at: 경로 좌표가 없거나 너무 많습니다" }
@@ -164,7 +165,7 @@ data class PackageLeg(
     val endName: String,
     val start: LatLng,
     val end: LatLng,
-    /** "tmap" | "fixed" */
+    /** "tmap" | "kakao" | "fixed" */
     val source: String,
     val route: FixedRoute,
 ) {
