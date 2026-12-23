@@ -13,8 +13,9 @@ android {
         applicationId = "com.navapp.auto"
         minSdk = 26
         targetSdk = 36          // Google Play: 2026-08-31 부터 신규·업데이트 앱은 API 36 이상
-        versionCode = 5
-        versionName = "4.1.0"   // 4.1.0 — 주행기록 엑셀 새 이름(NavApp.namedTripLog · save 의 tripLog 표시)
+        versionCode = 6
+        versionName = "4.2.0"   // 4.2.0 — 📍 운전자 이벤트(시각·위치 + 음성 → 글자, 엑셀 '이벤트' 시트) · 화면 두 번 탭
+                                // 4.1.0 — 주행기록 엑셀 새 이름(NavApp.namedTripLog · save 의 tripLog 표시)
 
         // 브이월드(국토교통부 공간정보 오픈플랫폼) 배경지도 인증키 — 저장소에 올리지 않는다.
         // android/local.properties 에 vworld.key=<키> 를 적는다. 없으면 차량 화면은 도로선 그림으로 돌아간다.
@@ -90,6 +91,8 @@ val copyRouteData = tasks.register<CopyRouteData>("copyRouteData") {
         rootProject.file("../routes.json"), rootProject.file("../hd_roads.json"),
         // 디버그 빌드가 배포 전 웹앱을 시험할 때 쓰는 저장소의 웹앱 파일 (WebActivity 의 '앱에 넣은 웹앱' 모드)
         rootProject.file("../index.html"), rootProject.file("../gnss_zones.json"),
+        // 📍 이벤트 단어 목록 — 음성 인식 힌트 (EventWords)
+        rootProject.file("../event_words.json"),
     )
 }
 

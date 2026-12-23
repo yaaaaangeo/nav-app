@@ -18,8 +18,8 @@ class RouteCatalogTest {
     private val catalog = RouteCatalog.parse(text)
 
     @Test
-    fun `강남 4개 시나리오 42개 구간만 고정경로로 표시할 수 있다`() {
-        assertEquals(42, catalog.selectableLegCount)
+    fun `강남 고정경로 56개 구간만 표시할 수 있다 (4개 시나리오 42 + HD 교차로 14)`() {
+        assertEquals(56, catalog.selectableLegCount)   // 2026-12-21 HD 교차로·바깥차선 14구간(GN-HD-01~14) 추가
         for (key in listOf("강남-a", "강남-b", "강남-c", "강남-d")) {
             val sc = catalog.scenario(key)!!
             assertNull(sc.unavailableReason)
@@ -77,7 +77,7 @@ class RouteCatalogTest {
         val lr = edited.scenario("강남-a")!!.legs[0]
         assertEquals(LegStatus.ENDPOINT_MISMATCH, lr.status)
         assertNull(lr.route)
-        assertEquals(41, edited.selectableLegCount)
+        assertEquals(55, edited.selectableLegCount)
     }
 
     @Test

@@ -82,8 +82,8 @@ class GuidanceReplayTest {
     /* ── 1. 회전 데이터 읽기 ── */
 
     @Test
-    fun `42개 구간 모두 회전 데이터를 읽고, 거리 순서가 앞에서 뒤로 정렬된다`() {
-        assertEquals(42, allLegs.size)
+    fun `고정경로 56개 구간 모두 회전 데이터를 읽고, 거리 순서가 앞에서 뒤로 정렬된다`() {
+        assertEquals(56, allLegs.size)   // 강남 4개 시나리오 42 + HD 교차로 14 (2026-12-21)
         var total = 0
         for ((_, lr) in allLegs) {
             val r = lr.route!!
@@ -93,7 +93,7 @@ class GuidanceReplayTest {
             for (i in 1 until steps.size) assertTrue("${lr.leg.id} 순서", steps[i].atM >= steps[i - 1].atM)
             assertTrue("${lr.leg.id} 마지막은 목적지", steps.last().isDestination)
         }
-        assertTrue(total in 200..293)
+        assertTrue("회전 수 $total", total in 270..330)   // 56구간 실측 296 (2026-12-23)
     }
 
     @Test

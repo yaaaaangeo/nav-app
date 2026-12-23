@@ -158,7 +158,7 @@ test('routes.json 은 기기 수정본보다 먼저 적용된다 (기기 상태�
 
 test('강남 외 지역은 고정경로를 넣지 않았다 (TMAP 추천 유지)', () => {
   const ids = Object.keys(ROUTES.fixedRoutes || {});
-  assert.strictEqual(ids.length, 42, '고정경로 수: ' + ids.length);
+  assert.strictEqual(ids.length, 56, '고정경로 수: ' + ids.length);   // 강남 4개 시나리오 42 + HD 교차로·바깥차선 14
   const outside = ids.filter(id => !/^GN-/.test(id));
   assert.deepStrictEqual(outside, [], '강남이 아닌 고정경로: ' + outside.join(', '));
 });

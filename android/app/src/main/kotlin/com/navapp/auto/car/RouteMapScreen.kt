@@ -74,7 +74,7 @@ class RouteMapScreen(
      *  · 안내 중이고 위치가 확실할 때만 회전 카드(다음 회전·거리)를 띄운다.
      *  · NavigationTemplate 은 상단 버튼이 최소 1개 있어야 만들어진다(라이브러리 규칙) — 아이콘 하나만 두며,
      *    차량 화면을 만지지 않으면 호스트가 몇 초 뒤 숨긴다. 누르면 '경로 전체 ↔ 내 위치 따라가기'를 바꾼다.
-     *  · 예외로 오른쪽 아래에 '주행기록 → 구글 드라이브' 버튼 하나 (차량 화면을 만지면 다시 보인다).
+     *  · 예외로 오른쪽 아래에 📍 이벤트 기록 버튼과 '주행기록 → 구글 드라이브' 버튼 (차량 화면을 만지면 다시 보인다).
      */
     override fun onGetTemplate(): Template {
         lastMessage = signature()
@@ -82,8 +82,9 @@ class RouteMapScreen(
             .setActionStrip(ActionStrip.Builder()
                 .addAction(iconAction(R.drawable.ic_my_location) { toggleView() })
                 .build())
-            // 오른쪽 아래 — 오늘 주행기록 엑셀을 구글 드라이브(Torres/<n호차>)에 올린다
+            // 오른쪽 아래 — 📍 운전자 이벤트 기록(시각·위치 + 음성), 오늘 주행기록 엑셀을 구글 드라이브(Torres/<n호차>)에 올린다
             .setMapActionStrip(ActionStrip.Builder()
+                .addAction(iconAction(R.drawable.ic_event_mark) { com.navapp.auto.event.EventRecorder.onButton(carContext) })
                 .addAction(iconAction(R.drawable.ic_upload) { AppState.requestExcelUpload() })
                 .build())
         turnView()?.let { builder.setNavigationInfo(GuidanceUi.routingInfo(carContext, it)) }

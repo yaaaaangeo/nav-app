@@ -34,12 +34,12 @@ function extractConst(name){
 
 const CONSTS = ['GNSS_ZONE_TYPES', 'GZ_FIX_MAX_AGE_MS', 'GZ_MAX_ACC_M', 'GZ_ENTER_COUNT', 'GZ_EXIT_MARGIN_M',
   'GZ_EXIT_COUNT', 'GZ_REARM_M', 'GZ_APPROACH_M', 'GZ_ROUTE_MAX_OFFSET_M', 'GZ_ROUTE_STEP_M',
-  'GZ_ROUTE_MIN_OVERLAP_M', 'GZ_ALIGN_DEG', 'GZ_LAST_PREFIX', 'GPS_STALE_MS', 'GNSS_LOG_HEADERS'];
+  'GZ_ROUTE_MIN_OVERLAP_M', 'GZ_ALIGN_DEG', 'GZ_LAST_PREFIX', 'GPS_STALE_MS', 'GNSS_LOG_HEADERS', 'POS_SRC_LABELS'];
 const FUNCS = ['haversine', 'bearing', 'bearingDiff', 'pointInPolygon', 'newGnssZoneState', 'gnssZoneTypeKey',
   'normalizeGnssZone', 'buildGnssZones', 'gzXY', 'gzSegDist', 'gzBboxDist', 'gnssZoneMetrics',
   'gnssZoneAligned', 'gnssZonesAheadOnRoute', 'stepGnssZones', 'gnssZoneLogFields', 'gnssZoneAlertText',
   'gnssRouteAheadUsable', 'updateGnssZones', 'takeGnssZoneLogFields', 'newTripEntryId', 'logGpsEventEntry',
-  'logGpsSnapshot', 'gnssLogCols', 'downloadTodayLog'];
+  'logGpsSnapshot', 'positionSourceFields', 'gnssLogCols', 'posSrcCols', 'downloadTodayLog'];
 
 /* 북쪽으로 곧게 뻗은 길: 위도 0.0001° ≈ 11.1 m */
 const N = (i, dx = 0) => [37.5000 + i * 0.0001, 127.0000 + dx * 0.0000113];   // dx: 동쪽 m (≈)
@@ -59,7 +59,7 @@ function makeApp(opts = {}){
     })();
     let gzZones = [], gzLoadOk = true, gzState = newGnssZoneState(), gzPendingEvents = [];
     let periodicLogTimer = 1, lastLogAt = 0, staleWarned = false, lastTripIdMs = 0;
-    let lastPos = null, lastFixAt = 0, lastAccuracy = null, lastSpeedMs = 0;
+    let lastPos = null, lastFixAt = 0, lastAccuracy = null, lastSpeedMs = 0, fixSource = 'browser', fixQuality = '';
     let isPlaying = false, routeCoords = [], routeCum = [], progressInit = false, progressIdx = 0, offRouteCount = 0;
     let legs = [], legIdx = 0, vehicle = '토레스 1호차', user = '양은규', _cachedWeather = '맑음';
     function nearestIndex(){} nearestIndex.lastDistance = null;
@@ -359,27 +359,45 @@ function oldAndNewRows(){
     { _id: '2', type: 'logout', date: '2026-10-06', time: '08:00:05', place: '강남' },
     { _id: '3', type: 'gps', date: '2026-10-06', time: '09:00:00', pos: '37.50600, 127.00000', roadType: '일반',
       weather: '맑음', timeOfDay: '주간', place: '강남', trafficDensity: '보통', speedKmh: '40.0',
-      gzStatus: '예상 구역', gzType: '터널', gzId: 'GZ-T1', gzName: '시험 터널', gzEvent: 'ENTER(GZ-T1)', gpsAccM: '4.0', fixAgeS: '0.3' },
+      gzStatus: '예상 구역', gzType: '터널', gzId: 'GZ-T1', gzName: '시험 터널', gzEvent: 'ENTER(GZ-T1)', gpsAccM: '4.0', fixAgeS: '0.3',
+      posSrc: '정밀 GNSS', gnssQ: 'RTK 고정' },
+    { _id: '3b', type: 'gps', date: '2026-10-06', time: '09:00:01', pos: '37.50601, 127.00000', speedKmh: '40.0',
+      gzStatus: '예상 구역', gzType: '터널', gzId: 'GZ-T1', gzName: '시험 터널', gzEvent: '', gpsAccM: '6.0', fixAgeS: '0.2',
+      posSrc: '태블릿 GPS (정밀 아님)', gnssQ: '' },
     { _id: '4', type: 'gps-lost', date: '2026-10-06', time: '09:01:00',
       gzStatus: '판정 불가', gzType: '(마지막 확인) 터널', gzId: '(마지막 확인) GZ-T1', gzName: '(마지막 확인) 시험 터널', gzEvent: '', gpsAccM: '4.0', fixAgeS: '31.0' },
   ];
 }
 
-test('내보내기: 기본 9개 열(교통밀도 열 없음 — 카카오 실시간 교통으로 대신) 뒤에 7개 열. 옛 기록은 미기록, 다시 판정하지 않는다', async () => {
+test('내보내기: 기본 9개 열(교통밀도 열 없음 — 카카오 실시간 교통으로 대신) 뒤에 7개 열 + 위치 출처 2개 열. 옛 기록은 미기록, 다시 판정하지 않는다', async () => {
   const app = makeApp();
   app.api.setZones([{ ...TUNNEL, path: [N(0), N(80)] }]);   // 지금 구역이면 옛 행(37.5,127)도 '안'이지만 다시 판정하면 안 된다
   app.stored = oldAndNewRows();
   await app.api.download();
   const aoa = plain(app.sheets[0]);
   assert.deepStrictEqual(aoa[2], ['번호','날짜','시각','GPS위치','도로종류','날씨','시간대','장소','차량속도(km/h)',
-    'GNSS 수신 불량 예상 구역 여부','예상 구역 유형','예상 구역 ID','예상 구역명','구역 이벤트','휴대폰 GPS 정확도(m)','마지막 측위 경과시간(s)']);
+    'GNSS 수신 불량 예상 구역 여부','예상 구역 유형','예상 구역 ID','예상 구역명','구역 이벤트','휴대폰 GPS 정확도(m)','마지막 측위 경과시간(s)','위치 출처','정밀 GNSS 품질']);
   assert.deepStrictEqual(aoa[3], [1,'2026-10-06','08:00:00','37.50000, 127.00000','일반','맑음','주간','강남','30.0',
-    '미기록','','','','','','']);
-  assert.deepStrictEqual(aoa[4].slice(9), ['','','','','','','']);
-  assert.deepStrictEqual(aoa[5].slice(9), ['예상 구역','터널','GZ-T1','시험 터널','ENTER(GZ-T1)','4.0','0.3']);
-  assert.deepStrictEqual(aoa[6], [4,'2026-10-06','09:01:00','—','—','—','—','GPS 기록 중단','—',
-    '판정 불가','(마지막 확인) 터널','(마지막 확인) GZ-T1','(마지막 확인) 시험 터널','','4.0','31.0']);
-  aoa.slice(3).forEach(r => assert.strictEqual(r.length, 16));
+    '미기록','','','','','','','미기록','']);
+  assert.deepStrictEqual(aoa[4].slice(9), ['','','','','','','','','']);
+  assert.deepStrictEqual(aoa[5].slice(9), ['예상 구역','터널','GZ-T1','시험 터널','ENTER(GZ-T1)','4.0','0.3','정밀 GNSS','RTK 고정']);
+  // 정밀 GNSS 가 끊겨 태블릿 GPS 로 기록한 행 — 정밀 아님이 남는다
+  assert.deepStrictEqual(aoa[6].slice(16), ['태블릿 GPS (정밀 아님)','']);
+  assert.deepStrictEqual(aoa[7], [5,'2026-10-06','09:01:00','—','—','—','—','GPS 기록 중단','—',
+    '판정 불가','(마지막 확인) 터널','(마지막 확인) GZ-T1','(마지막 확인) 시험 터널','','4.0','31.0','','']);
+  aoa.slice(3).forEach(r => assert.strictEqual(r.length, 18));
+});
+
+test('내보내기: 지금 차량 기록만 — 다른 차량으로 쌓인 기록은 넣지 않고, 차량이 없는 예전 기록은 넣는다', async () => {
+  const app = makeApp();   // 지금 차량: 토레스 1호차
+  const rows = oldAndNewRows();
+  rows[0].vehicle = '토레스 1호차';
+  rows[2].vehicle = '아이오닉 1호차';   // 다른 차량 — 빠져야 한다
+  app.stored = rows;
+  await app.api.download();
+  const aoa = plain(app.sheets[0]);
+  assert.deepStrictEqual(aoa[0].slice(0, 2), ['차량', '토레스 1호차']);
+  assert.deepStrictEqual(aoa.slice(3).map(r => r[2]), ['08:00:00', '08:00:05', '09:00:01', '09:01:00']);
 });
 
 test('엑셀 기능을 불러오지 못하면 CSV로 대체하지 않고 기록을 보존한다', async () => {

@@ -25,17 +25,18 @@ function extractFunction(name){
 }
 
 const FUNCS = ['downloadTodayLog', 'deleteTripEntriesUpTo', 'getAllTripEntries', 'countAllTripEntries', 'addTripEntry',
-               'appLogStore', 'appSave', 'gnssLogCols',
+               'appLogStore', 'appSave', 'gnssLogCols', 'posSrcCols', 'appEventSheet', 'appendEventSheet',
                'tripLogFileName', 'tripLogFileStem', 'safeFileNamePart', 'vehicleFileLabel', 'driveContentLabel', 'kstParts', 'isSectorScenario'];
-const NAME_CONSTS = ['TRIP_LOG_DEFAULT_LABEL', 'COURSE_SHORT_NAMES']
+const NAME_CONSTS = ['TRIP_LOG_DEFAULT_LABEL', 'TRIP_LOG_RECOMMENDED_LABEL', 'PROJECT_EMPTY_REGION', 'COURSE_SHORT_NAMES']
   .map(n => { const m = HTML.match(new RegExp('const ' + n + ' = [^\n]*')); assert.ok(m, n); return m[0]; });
 
 /**
  * native: true 이면 Android 저장소(NavApp.logAppend …)가 있는 앱 — 기록은 app.native 에 쌓인다.
  * 아니면 옛 앱처럼 IndexedDB(여기서는 localStorage 대체 경로)를 쓴다.
  */
-function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 'a' } = {}){
-  const app = { posts: [], store: { log: native ? [] : rows }, alerts: 0, native: native ? rows.map(r => JSON.stringify(r)) : null, named, loc, scKey };
+function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 'a', eventSheet = null } = {}){
+  const app = { posts: [], store: { log: native ? [] : rows }, alerts: 0, native: native ? rows.map(r => JSON.stringify(r)) : null, named, loc, scKey,
+                eventSheet, sheets: [], eventAsked: [] };
   const src = `
     const APP_MODE = true;
     const pendingTripExports = new Map();
@@ -46,6 +47,7 @@ function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 
       logCount(){ return __app.native.length; },
       logDeleteUpTo(u){ const n = __app.native.length; __app.native = __app.native.filter(j => JSON.parse(j)._id > u); return n - __app.native.length; },
       ...(__app.named ? { namedTripLog(){ return true; } } : {}),
+      ...(__app.eventSheet !== null ? { eventSheetFor(v){ __app.eventAsked.push(v); return __app.eventSheet; } } : {}),
     } : null;
     const APP_NAMED_TRIP_LOG = !!(NAV_APP && typeof NAV_APP.namedTripLog === 'function');
     ${NAME_CONSTS.join('\n')}
@@ -63,7 +65,7 @@ function makeApp(rows, { native = false, named = false, loc = '강남', scKey = 
     const sessionStorage = { getItem(){ return '09:00'; } };
     const vehicle = '토레스 2호차', user = '홍길동';
     const GNSS_LOG_HEADERS = [];
-    const XLSX = { utils: { aoa_to_sheet(a){ __app.aoa = a; return {}; }, book_new(){ return {}; }, book_append_sheet(){} },
+    const XLSX = { utils: { aoa_to_sheet(a){ __app.aoa = a; return {}; }, book_new(){ return {}; }, book_append_sheet(wb, ws, name){ __app.sheets.push(name); } },
                    write(){ return 'QUJD'; } };
     const IDBKeyRange = { upperBound(v){ return v; } };
     ${FUNCS.map(extractFunction).join('\n')}
@@ -149,4 +151,32 @@ test('예전 APK(namedTripLog 없음)에는 예전 이름 그대로 — 이름�
   const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01')], { native: true });
   await app.api.downloadTodayLog();
   assert.match(app.posts[0][1].name, /^주행기록_2026-10-10_\d{4}\.xlsx$/);
+});
+
+// ── 📍 운전자 이벤트 시트 (앱 EventStore.sheetFor 가 만든 것을 그대로 붙인다) ──
+const EVENT_SHEET = JSON.stringify({ name: '이벤트', ids: ['ev_1', 'ev_2'], cols: [6, 26],
+  rows: [['차량', '토레스 2호차'], [], ['번호', '기록 ID', '날짜', '시각', 'GPS위치', '차량속도(km/h)', '말한 내용', '음성 파일', '변환 상태']] });
+
+test('📍 이벤트가 있으면 같은 엑셀에 이벤트 시트를 붙이고, 올릴 이벤트 ID 를 앱에 넘긴다', async () => {
+  const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01')], { native: true, named: true, eventSheet: EVENT_SHEET });
+  await app.api.downloadTodayLog();
+  assert.deepStrictEqual(app.sheets, ['주행기록', '이벤트']);
+  assert.deepStrictEqual(app.eventAsked, ['토레스 2호차']);            // 지금 차량 것만
+  assert.deepStrictEqual([...app.posts[0][1].eventIds], ['ev_1', 'ev_2']);
+});
+
+test('📍 GPS 기록이 없어도 이벤트만 있으면 엑셀을 만든다', async () => {
+  const app = makeApp([], { native: true, named: true, eventSheet: EVENT_SHEET });
+  await app.api.downloadTodayLog();
+  assert.notStrictEqual(app.posts[0][1].empty, true);
+  assert.deepStrictEqual(app.sheets, ['주행기록', '이벤트']);
+});
+
+test('📍 이벤트가 없거나(빈 문자열) 예전 APK 면 시트를 붙이지 않는다', async () => {
+  for (const eventSheet of ['', null]){
+    const app = makeApp([row('1760100000002_b', '2026-10-10', '00:00:01')], { native: true, named: true, eventSheet });
+    await app.api.downloadTodayLog();
+    assert.deepStrictEqual(app.sheets, ['주행기록']);
+    assert.deepStrictEqual([...app.posts[0][1].eventIds], []);
+  }
 });

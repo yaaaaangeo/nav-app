@@ -46,6 +46,11 @@ class LocationService : Service(), LocationListener {
             stopSelf()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_REFRESH) {
+            // 정밀 GNSS → 태블릿 GPS 로 돌아왔다 — 모의 위치를 걷은 뒤 진짜 GPS 를 다시 신청한다
+            if (hasLocationPermission(this)) startUpdates()
+            return START_STICKY
+        }
         if (!hasLocationPermission(this)) {
             Log.w(TAG, "위치 권한 없음 — 서비스를 멈춘다")
             stopSelf()
@@ -129,6 +134,14 @@ class LocationService : Service(), LocationListener {
         private const val NOTIFICATION_ID = 1
         private const val UPDATE_MS = 1000L
         private const val ACTION_STOP = "com.navapp.auto.STOP_LOCATION"
+        private const val ACTION_REFRESH = "com.navapp.auto.REFRESH_LOCATION"
+
+        /** 돌고 있으면 GPS 신청을 다시 한다 (안 돌고 있으면 아무것도 안 한다) */
+        fun refresh(c: Context) {
+            if (holders.isEmpty() || !hasLocationPermission(c)) return
+            runCatching { c.startService(Intent(c, LocationService::class.java).setAction(ACTION_REFRESH)) }
+                .onFailure { Log.w(TAG, "GPS 다시 신청 실패", it) }
+        }
 
         fun hasLocationPermission(c: Context) =
             c.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED

@@ -171,6 +171,8 @@ class DriveApi(private val token: String, private val base: String = "https://ww
         /** 차량 폴더 아래 하위 폴더 (사람이 만들어 둔 이름) */
         const val PLAN_FOLDER = "1. 추천 시나리오"
         const val LOG_FOLDER = "2. 주행 기록"
+        /** 📍 운전자 이벤트 원본 음성(WAV) — 주행기록 폴더와 나눠 Route Viewer 자동 가져오기가 읽지 않게 */
+        const val EVENT_AUDIO_FOLDER = "3. 이벤트 음성"
         private fun squash(s: String) = s.replace(Regex("""[\s.·_\-]+"""), "")
         const val PLAN_SUMMARY_MAX_BYTES = 4_000_000
         private val ROUTE_FILE = Regex("""^(collectionplan|route)_.+\.json$""", RegexOption.IGNORE_CASE)

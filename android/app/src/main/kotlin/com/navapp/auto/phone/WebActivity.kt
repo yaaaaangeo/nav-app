@@ -26,6 +26,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import com.navapp.auto.AppState
+import com.navapp.auto.event.EventRecorder
 import com.navapp.auto.location.LocationService
 import com.navapp.auto.nav.Guidance
 import org.json.JSONObject
@@ -60,6 +61,7 @@ class WebActivity : WebActivityBase() {
     private var lastVoice: Boolean? = null
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var lastUploadSeq = AppState.uploadRequestSeq
+    private var lastEventsSeq = AppState.eventsSeq
     /** 지금 만드는 엑셀이 차량 화면 버튼에서 요청된 것인가 (그러면 공유 창을 띄우지 않는다) */
     private var uploadFromCar = false
     /** 디버그: 입장하면 드라이브 시험 업로드 한 번 (`--ez driveTest true`) — 이름 앞에 '시험_', 기록은 지우지 않는다 */
@@ -77,6 +79,11 @@ class WebActivity : WebActivityBase() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppState.init(this)
+        // 📍 이벤트 — 버튼 모양(녹음 중 등)과 알림 문구를 웹 화면에 보낸다
+        EventRecorder.onState = { st -> if (::web.isInitialized) call("onEventState", JSONObject().put("state", st)) }
+        EventRecorder.onPhoneMessage = { t -> if (::web.isInitialized) call("onNote", JSONObject().put("text", t).put("ms", 4000)) }
+        // 글자로 못 바꾼 📍 기록은 앱을 열 때 남긴 음성으로 다시 바꿔 본다 (화면이 뜬 뒤 조금 있다가)
+        android.os.Handler(mainLooper).postDelayed({ EventRecorder.retryPendingTranscriptions() }, 5000)
         // 웹앱은 열 때마다 입장(차량·이름)을 다시 한다 — 입장 전까지 차량 화면은 입장 대기 화면
         AppState.setSession(null)
         // 웹앱의 '화면 꺼짐 방지'를 앱이 맡는다
@@ -218,6 +225,8 @@ class WebActivity : WebActivityBase() {
     }
 
     override fun onDestroy() {
+        EventRecorder.onState = null
+        EventRecorder.onPhoneMessage = null
         AppState.webAlive = false
         AppState.removeListener(stateListener)
         LocationService.stop(this, holder = "phone")
@@ -248,6 +257,11 @@ class WebActivity : WebActivityBase() {
                 put("lat", loc.latitude); put("lng", loc.longitude); put("acc", loc.accuracy.toDouble())
                 if (loc.hasSpeed()) put("speed", loc.speed.toDouble())
                 if (loc.hasBearing() && loc.hasSpeed() && loc.speed > 0.5f) put("heading", loc.bearing.toDouble())
+                // 위치 출처 — 웹 기록 행의 '위치 출처'·'정밀 GNSS 품질' (태블릿 GPS 면 정밀 아님이 남는다)
+                if (AppState.locationFromGnss) {
+                    put("src", "gnss")
+                    AppState.gnssFix?.let { f -> put("gq", f.qualityLabel); f.satellites?.let { put("sats", it) } }
+                } else put("src", "phone")
             })
         }
         val sel = AppState.selection
@@ -269,6 +283,11 @@ class WebActivity : WebActivityBase() {
         if (v != lastVoice) {
             if (lastVoice != null) call("onVoice", JSONObject().put("on", v))
             lastVoice = v
+        }
+        if (AppState.eventsSeq != lastEventsSeq) {
+            // 📍 이벤트가 늘었다 — 📥 주행기록지 버튼의 보낼 기록 수를 다시 센다
+            lastEventsSeq = AppState.eventsSeq
+            web.evaluateJavascript("typeof renderLogCount === 'function' && renderLogCount()", null)
         }
         if (AppState.uploadRequestSeq != lastUploadSeq) {
             // 차량 화면의 '엑셀 → 드라이브' 버튼 — 웹앱이 오늘 엑셀을 만들어 save 로 넘겨준다
@@ -301,6 +320,53 @@ class WebActivity : WebActivityBase() {
         @JavascriptInterface fun logCount(): Int = runCatching { AppState.tripLog.count() }.getOrDefault(0)
         /** 아직 엑셀로 보내지 않은 카카오 안내 기록 수 */
         @JavascriptInterface fun kakaoTripPending(): Int = runCatching { KakaoTripRecorder.pendingCount(this@WebActivity) }.getOrDefault(0)
+        // 차량별 — 주행기록은 태블릿 하나에 쌓이지만 차량마다 따로 세고 따로 올린다 (다른 차량 기록이 섞여 올라가지 않게)
+        @JavascriptInterface fun logCountFor(vehicle: String): Int = runCatching { AppState.tripLog.countFor(vehicle) }.getOrDefault(0)
+        @JavascriptInterface fun logAllFor(vehicle: String): String = runCatching { AppState.tripLog.allJsonFor(vehicle) }.getOrDefault("[]")
+        /** 태블릿 화면 📍 버튼 — 차량 화면 📍 와 같다 (휴대폰 마이크). 마이크 권한이 없으면 시각·위치만 남기고 권한을 묻는다 */
+        @JavascriptInterface fun eventMark() {
+            web.post {
+                EventRecorder.onButton(null)
+                if (!EventRecorder.hasMicPermission()) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERM)
+            }
+        }
+        @JavascriptInterface fun eventState(): String = EventRecorder.state
+        // 📡 정밀 GNSS (로깅 PC) — 관리자 메뉴
+        @JavascriptInterface fun gnssConfig(): String = AppState.gnss?.config ?: "off"
+        /** 연결 방식 저장 — 성공이면 "", 형식이 틀리면 이유 */
+        @JavascriptInterface fun gnssSetConfig(text: String): String = runCatching {
+            AppState.gnss?.setConfig(text); ""
+        }.getOrElse { it.message ?: "형식이 틀렸어요" }
+        @JavascriptInterface fun gnssStatus(): String = runCatching {
+            val link = AppState.gnss
+            JSONObject().apply {
+                put("config", link?.config ?: "off")
+                put("link", link?.status ?: "없음")
+                put("lines", link?.lines ?: 0)
+                put("source", AppState.positionSource.kind.label)
+                AppState.gnssFix?.let { f ->
+                    put("quality", f.qualityLabel); put("acc", f.accuracyM)
+                    f.satellites?.let { put("sats", it) }
+                }
+                // null: 아직 안 넣어 봄 · false: 모의 위치 앱으로 지정 안 됨 (카카오는 태블릿 GPS 를 씀)
+                // 카카오 SDK 에 직접 넣은 횟수 · 태블릿 GPS 막기(모의 위치 앱 지정) 여부
+                put("kakaoFed", AppState.kakaoFeed.fed)
+                put("kakao", when (AppState.gnssToKakao) { true -> "ok"; false -> "denied"; null -> "unknown" })
+            }.toString()
+        }.getOrDefault("{}")
+        // 📍 운전자 이벤트 (EventRecorder) — 주행기록 엑셀의 '이벤트' 시트. 안 올린 것만
+        @JavascriptInterface fun eventPendingFor(vehicle: String): Int = runCatching { EventRecorder.store.pendingCount(vehicle) }.getOrDefault(0)
+        /** {name, ids, cols, rows} — 없으면 "" */
+        @JavascriptInterface fun eventSheetFor(vehicle: String): String = runCatching { EventRecorder.store.sheetFor(vehicle)?.toString() }.getOrNull() ?: ""
+        @JavascriptInterface fun kakaoTripPendingFor(vehicle: String): Int = runCatching { KakaoTripRecorder.pendingCount(this@WebActivity, vehicle) }.getOrDefault(0)
+        /** 차량별로 남은(안 올린) 기록 — {"토레스 1호차": {"log": 120, "kakao": 1}} */
+        @JavascriptInterface fun pendingByVehicle(): String = runCatching {
+            val out = JSONObject()
+            AppState.tripLog.pendingByVehicle().forEach { (v, n) -> out.put(v, (out.optJSONObject(v) ?: JSONObject()).put("log", n)) }
+            KakaoTripRecorder.pendingByVehicle(this@WebActivity).forEach { (v, n) -> out.put(v, (out.optJSONObject(v) ?: JSONObject()).put("kakao", n)) }
+            EventRecorder.store.pendingByVehicle().forEach { (v, n) -> out.put(v, (out.optJSONObject(v) ?: JSONObject()).put("event", n)) }
+            out.toString()
+        }.getOrDefault("{}")
         @JavascriptInterface fun logDeleteUpTo(upTo: String): Int = runCatching { AppState.tripLog.deleteUpTo(upTo) }.getOrDefault(0)
         @JavascriptInterface fun logDeleteIds(json: String): Int = runCatching {
             val arr = org.json.JSONArray(json)
@@ -312,17 +378,21 @@ class WebActivity : WebActivityBase() {
         // 없는 예전 APK 에는 웹이 예전 이름('주행기록_…')을 보낸다 (이름으로만 드라이브 업로드를 정했으므로).
         @JavascriptInterface fun namedTripLog(): Boolean = true
         @JavascriptInterface fun kakaoAvailable(): Boolean = debuggable()
+        /** 구간 이어 달리기(kakaoPrepareNext·kakaoAdvance)를 아는 앱인지 — 웹은 이게 있을 때만 다음 구간을 미리 준비한다 */
+        @JavascriptInterface fun kakaoHandoff(): Boolean = debuggable()
         /** 태블릿의 다크 모드 설정 — 웹 화면 테마 '자동'이 따른다 */
         @JavascriptInterface fun systemDark(): Boolean = isSystemDark()
         /**
          * 카카오 안내 기록을 엑셀 시트로 — 주행기록 엑셀에 시트로 덧붙인다.
          * 기록이 길면 몇 초 걸려 화면이 멈추지 않게 따로 만든다: Start → (다 되면 웹에 onKakaoTripSheets) → Take 로 받는다.
          */
-        @JavascriptInterface fun kakaoTripSheetsStart(): Boolean {
+        @JavascriptInterface fun kakaoTripSheetsStart(): Boolean = kakaoTripSheetsStartFor("")
+        /** vehicle: 이 차량의 안내 기록만 시트로 ("" 이면 전부 — 예전 웹) */
+        @JavascriptInterface fun kakaoTripSheetsStartFor(vehicle: String): Boolean {
             val guiding = kakaoGuiding
             Thread {
                 val text = try {
-                    val sessions = KakaoTripRecorder.exportable(this@WebActivity, guiding)
+                    val sessions = KakaoTripRecorder.exportable(this@WebActivity, guiding, vehicle.ifBlank { null })
                     if (sessions.isEmpty()) "" else KakaoTripSheets.build(sessions).toString()
                 } catch (e: Throwable) { Log.w(TAG, "카카오 기록 시트 만들기 실패", e); "" }
                 kakaoSheets = text
@@ -451,6 +521,11 @@ class WebActivity : WebActivityBase() {
                 kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("setDark", Boolean::class.javaPrimitiveType).invoke(map, kakaoDark) } }
             }
             "kakaoGuideStop" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("stopGuide").invoke(map) } }
+            // 구간 이어 달리기 — 끝 200m 전 다음 구간 경로 준비 · 끝점 도착 시 안내를 끊지 않고 전환
+            "kakaoPrepareNext" -> kakaoMap?.let { map -> runCatching {
+                val payload = JSONObject(d.toString()).put("vehicle", AppState.session?.first ?: "")
+                map.javaClass.getMethod("prepareNextLeg", String::class.java).invoke(map, payload.toString()) } }
+            "kakaoAdvance" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("advanceLeg", String::class.java).invoke(map, d.toString()) } }
             "kakaoMapFollow" -> kakaoMap?.let { map -> runCatching { map.javaClass.getMethod("resumeFollow").invoke(map) } }
             "kakaoGuide" -> {
                 val latitude = d.optDouble("latitude", Double.NaN)
@@ -487,7 +562,32 @@ class WebActivity : WebActivityBase() {
      * 주행기록 엑셀은 구글 드라이브 Torres/<n호차>/ 에도 올린다.
      * 휴대폰에서 누른 저장은 공유 창도 띄우고, 차량 버튼으로 만든 것은 결과를 차량 화면에 알린다.
      */
+    /** 화면 어디든 손가락 하나로 빠르게 두 번 톡톡 → 📍 기록 (DoubleTapDetector) */
+    private val doubleTap by lazy { com.navapp.auto.event.DoubleTapDetector(slopPx = 24f * resources.displayMetrics.density) }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        // 📍 두 번 탭 — 입장한 뒤, 웹의 창(설정 메뉴·팝업)이 떠 있지 않을 때만 (글자 입력·창 안 조작을 방해하지 않게)
+        if (AppState.session != null && !mapTouchBlocked) {
+            val a = when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> com.navapp.auto.event.DoubleTapDetector.Action.DOWN
+                MotionEvent.ACTION_POINTER_DOWN -> com.navapp.auto.event.DoubleTapDetector.Action.POINTER_DOWN
+                MotionEvent.ACTION_MOVE -> com.navapp.auto.event.DoubleTapDetector.Action.MOVE
+                MotionEvent.ACTION_UP -> com.navapp.auto.event.DoubleTapDetector.Action.UP
+                MotionEvent.ACTION_CANCEL -> com.navapp.auto.event.DoubleTapDetector.Action.CANCEL
+                else -> null
+            }
+            if (a != null) when (doubleTap.onTouch(a, event.eventTime, event.rawX, event.rawY)) {
+                com.navapp.auto.event.DoubleTapDetector.Decision.TRIGGER -> {
+                    Log.i(TAG, "두 번 탭 → 📍")
+                    root.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    EventRecorder.onButton(null)
+                    if (!EventRecorder.hasMicPermission()) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_PERM)
+                    return true
+                }
+                com.navapp.auto.event.DoubleTapDetector.Decision.CONSUME -> return true
+                com.navapp.auto.event.DoubleTapDetector.Decision.PASS -> Unit
+            }
+        } else doubleTap.reset()
         val map = kakaoMap
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             val location = IntArray(2)
@@ -539,7 +639,9 @@ class WebActivity : WebActivityBase() {
 
     /** 지도 칸 카카오 안내 상태(waiting_gps·searching·started·failed·ended)를 웹에 알린다 */
     fun onKakaoGuide(data: JSONObject) {
-        kakaoGuiding = data.optString("state") == "started"
+        // 구간 전환 알림(next_ready·next_failed·advanced)은 안내 중 상태를 바꾸지 않는다
+        val state = data.optString("state")
+        if (state !in setOf("next_ready", "next_failed", "advanced")) kakaoGuiding = state == "started"
         call("onKakaoGuide", data)
     }
 
@@ -624,7 +726,16 @@ class WebActivity : WebActivityBase() {
                 AppState.carMessage(msg)
                 return
             }
+            val eventIds = d.optJSONArray("eventIds")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
             DriveUploader.upload(this, name, mime, bytes, vehicle) { ok, msg ->
+                // 📍 이벤트: 엑셀이 드라이브에 올라간 뒤에만 '올림'으로 표시하고, 음성 파일을 따로 올린다
+                if (ok && !test) {
+                    if (eventIds.isNotEmpty()) EventRecorder.store.markExported(eventIds)
+                    // 이틀 넘은, 다 올린 📍 기록은 휴대폰에서 정리한다
+                    EventRecorder.store.pruneDone(java.time.LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).minusDays(2).toString())
+                    uploadEventAudio(vehicle)
+                    AppState.notifyEventsChanged()
+                }
                 if (ok && resetUpTo != null) {
                     // 리셋은 Android 가 직접 한다 — 웹이 가려져 있어도 바로 지워진다. 웹에는 화면 갱신만 알린다
                     val n = runCatching { AppState.tripLog.deleteUpTo(resetUpTo) }.getOrDefault(0)
@@ -634,6 +745,27 @@ class WebActivity : WebActivityBase() {
                 val text = if (ok && resetUpTo != null) "$msg — 기록을 초기화했습니다" else msg
                 Toast.makeText(this, text, Toast.LENGTH_LONG).show()
                 AppState.carMessage(text)
+            }
+        }
+    }
+
+    /**
+     * 📍 이벤트 음성(WAV)을 드라이브 Torres/<n호차>/3. 이벤트 음성/ 에 올린다 — 하나씩, 확인된 것만 '올림'으로.
+     * 실패한 것은 다음 주행기록 업로드 때 다시 올린다. 휴대폰의 파일은 지우지 않는다.
+     */
+    private fun uploadEventAudio(vehicle: String) {
+        val list = EventRecorder.store.audioPending(vehicle)
+        if (list.isEmpty()) return
+        Log.i(TAG, "이벤트 음성 ${list.size}개 업로드")
+        list.forEach { ev ->
+            val f = java.io.File(EventRecorder.audioDir, ev.audio)
+            if (!f.isFile) { EventRecorder.store.update(ev.id) { it.copy(audioUploaded = true) }; return@forEach }   // 파일이 없어졌으면 더 올릴 것이 없다
+            DriveUploader.upload(this, ev.audio, "audio/wav", f.readBytes(), vehicle, DriveApi.EVENT_AUDIO_FOLDER) { ok, msg ->
+                if (ok) {
+                    EventRecorder.store.update(ev.id) { it.copy(audioUploaded = true) }
+                    // 드라이브에 올라간 음성은 휴대폰에서 지운다 (개인정보 처리방침: 업로드가 끝나면 휴대폰 기록은 지운다)
+                    if (!f.delete()) Log.w(TAG, "이벤트 음성 지우기 실패 ${ev.audio}")
+                } else Log.w(TAG, "이벤트 음성 업로드 실패 ${ev.audio}: $msg")
             }
         }
     }
@@ -663,20 +795,28 @@ class WebActivity : WebActivityBase() {
     /* ── 권한·위치 ── */
 
     private fun ensureLocation() {
-        if (LocationService.hasLocationPermission(this)) {
-            LocationService.start(this, holder = "phone")
-        } else {
-            val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+        val hasLocation = LocationService.hasLocationPermission(this)
+        if (hasLocation) LocationService.start(this, holder = "phone")
+        val perms = mutableListOf<String>()
+        if (!hasLocation) {
+            perms += listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
             if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.POST_NOTIFICATIONS
-            requestPermissions(perms.toTypedArray(), REQ_PERM)
         }
+        // 📍 이벤트 녹음 — 한 번만 묻는다 (거절해도 📍 는 시각·위치만 남기며 동작한다)
+        val askedMic = getSharedPreferences("perm", MODE_PRIVATE).getBoolean("askedMic", false)
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED && !askedMic) {
+            perms += Manifest.permission.RECORD_AUDIO
+            getSharedPreferences("perm", MODE_PRIVATE).edit().putBoolean("askedMic", true).apply()
+        }
+        if (perms.isNotEmpty()) requestPermissions(perms.toTypedArray(), REQ_PERM)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_PERM) {
             if (LocationService.hasLocationPermission(this)) LocationService.start(this, holder = "phone")
-            else Toast.makeText(this, "위치 권한이 없으면 GPS 기록과 안내를 할 수 없습니다", Toast.LENGTH_LONG).show()
+            else if (permissions.any { it == Manifest.permission.ACCESS_FINE_LOCATION || it == Manifest.permission.ACCESS_COARSE_LOCATION })
+                Toast.makeText(this, "위치 권한이 없으면 GPS 기록과 안내를 할 수 없습니다", Toast.LENGTH_LONG).show()
         }
     }
 

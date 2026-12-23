@@ -91,9 +91,11 @@ object KakaoTripRecorder {
      * 엑셀에 넣을 기록 — 아직 엑셀로 내보내지 않은 세션 전부 (시작 순).
      * 안내 중이 아닌데 열려 있는 세션(앱을 나가 안내가 끊긴 경우)은 여기서 닫는다 — 다음 주행이 새 기록으로 시작되게.
      */
-    @Synchronized fun exportable(context: Context, guiding: Boolean): List<KakaoTripSheets.Session> {
+    @Synchronized fun exportable(context: Context, guiding: Boolean, vehicle: String? = null): List<KakaoTripSheets.Session> {
         if (!guiding && activeSession(context) != null) { recordEvent(context, "closed_for_export"); stop(context) }
-        val files = dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jsonl") }?.sortedBy { it.lastModified() } ?: return emptyList()
+        // 차량을 주면 그 차량의 안내 기록만 (차량을 모르는 예전 기록은 넣는다) — 다른 차량 기록이 섞여 올라가지 않게
+        val files = (dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jsonl") }?.sortedBy { it.lastModified() } ?: return emptyList())
+            .filter { f -> vehicle == null || sessionVehicle(f).let { it.isEmpty() || it == vehicle } }
         return files.map { f ->
             val bytes = f.length()
             // 읽는 동안 안내가 계속 쓰더라도 지금까지 쓴 만큼만 넣는다 (archive 가 같은 길이로 잘라 옮긴다)
@@ -104,8 +106,21 @@ object KakaoTripRecorder {
     }
 
     /** 아직 엑셀로 보내지 않은 카카오 안내 기록 수 (세션 = 안내 한 번) — 헤더 📥 주행기록지 버튼 색에 쓴다 */
-    @Synchronized fun pendingCount(context: Context): Int =
-        dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jsonl") && f.length() > 0 }?.size ?: 0
+    @Synchronized fun pendingCount(context: Context, vehicle: String? = null): Int =
+        pendingFiles(context).count { vehicle == null || sessionVehicle(it).let { v -> v.isEmpty() || v == vehicle } }
+
+    /** 아직 보내지 않은 안내 기록 — 차량별 수 (차량을 아는 것만) */
+    @Synchronized fun pendingByVehicle(context: Context): Map<String, Int> =
+        pendingFiles(context).map { sessionVehicle(it) }.filter { it.isNotEmpty() }.groupingBy { it }.eachCount()
+
+    private fun pendingFiles(context: Context): List<File> =
+        dir(context).listFiles { f -> f.isFile && f.name.endsWith(".jsonl") && f.length() > 0 }?.toList() ?: emptyList()
+
+    /** 안내 기록의 차량 — 첫 줄(start)의 context.vehicle. 모르면 "" */
+    private fun sessionVehicle(f: File): String = try {
+        val first = f.bufferedReader(Charsets.UTF_8).use { it.readLine() } ?: ""
+        org.json.JSONObject(first).optJSONObject("context")?.optString("vehicle") ?: ""
+    } catch (_: Exception) { "" }
 
     /**
      * 엑셀로 저장한 만큼을 exported/ 로 옮긴다 — 원본은 지우지 않고 보관한다.

@@ -138,6 +138,10 @@ object AppState {
         repository = RouteRepository(appContext)
         roads = repository.loadRoads()
         speech = SpeechOutput(appContext) { notifyChanged() }
+        com.navapp.auto.event.EventRecorder.init(appContext)
+        // 정밀 GNSS — 남아 있을 수 있는 모의 위치를 먼저 걷고(비정상 종료 대비) 받기 시작한다
+        mock = com.navapp.auto.gnss.MockLocation(appContext).also { it.cleanup() }
+        gnss = com.navapp.auto.gnss.GnssLink(appContext, onFix = { onGnssFix(it) }, onStatus = { notifyChanged() }).also { it.start() }
         guidance.voiceOn = prefs().getBoolean(KEY_VOICE, true)
         reload()
         main.post(ticker)
@@ -258,6 +262,7 @@ object AppState {
     /** 배포 주소에서 routes.json 을 새로 받아, 바뀌었으면 다시 읽는다 */
     fun refreshRoutesFromWeb(baseUrl: String) {
         Thread {
+            com.navapp.auto.event.EventWords.refreshFromWeb(appContext, baseUrl)   // 📍 이벤트 단어 목록도 같은 주소에서
             val changed = try { repository.downloadFromWeb(baseUrl) } catch (e: Exception) {
                 android.util.Log.w("AppState", "routes.json 받기 실패 — 기존 데이터 사용", e); false
             }
@@ -284,8 +289,64 @@ object AppState {
         saveProgress(force = true)
     }
 
-    /** 휴대폰 GPS 측위 (fromReplay: 디버그 주행 재생이 만든 측위) */
+    /* ── 위치 출처: 정밀 GNSS(로깅 PC) 우선 → 끊기면 태블릿 GPS → 다시 들어오면 GNSS ── */
+
+    /** 정밀 GNSS 받기 (GnssLink) · 카카오 SDK 로 넣기 (MockLocation) — init 에서 만든다 */
+    var gnss: com.navapp.auto.gnss.GnssLink? = null
+        private set
+    private var mock: com.navapp.auto.gnss.MockLocation? = null
+    /** 카카오 SDK 에 직접 넣기 — 카카오는 모의 위치를 버리므로 (KakaoGnssFeed 설명) */
+    val kakaoFeed = com.navapp.auto.gnss.KakaoGnssFeed()
+    private var lastKakaoFeedAt = 0L
+    val positionSource = com.navapp.auto.gnss.PositionSource()
+    /** 지금 위치가 어디서 왔나 — 웹 기록 행의 '위치 출처' */
+    val locationFromGnss: Boolean get() = positionSource.kind == com.navapp.auto.gnss.PositionSource.Kind.GNSS
+    /** 마지막 정밀 GNSS 위치 (품질·위성 수) */
+    var gnssFix: com.navapp.auto.gnss.NmeaReader.Fix? = null
+        private set
+    /** 카카오 SDK 에 정밀 GNSS 를 넣고 있는가 (모의 위치 앱으로 지정돼 있어야 한다) */
+    val gnssToKakao: Boolean? get() = mock?.available
+    private var lastGnssUsedAt = 0L
+
+    /** 정밀 GNSS 위치 하나 (메인 스레드) */
+    private fun onGnssFix(f: com.navapp.auto.gnss.NmeaReader.Fix) {
+        val now = SystemClock.elapsedRealtime()
+        gnssFix = f
+        val change = positionSource.onGnss(now)
+        val loc = Location(android.location.LocationManager.GPS_PROVIDER).apply {
+            latitude = f.lat; longitude = f.lng
+            accuracy = f.accuracyM.toFloat()
+            time = System.currentTimeMillis()
+            elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+            f.altitudeM?.let { altitude = it }
+            f.speedMs?.let { speed = it.toFloat() }
+            f.courseDeg?.let { bearing = it.toFloat() }
+        }
+        mock?.push(loc)   // 태블릿 진짜 GPS 를 막는다 (카카오는 이 모의 위치를 버린다)
+        // 카카오 안내 위치 — 휴대폰 GPS 와 같은 1초 주기로 넣는다 (카카오 맵매칭·속도 검사가 1Hz 를 전제로 한다)
+        if (change != null || now - lastKakaoFeedAt >= 1000) {
+            lastKakaoFeedAt = now
+            kakaoFeed.push(loc)
+        }
+        if (change == com.navapp.auto.gnss.PositionSource.Change.TO_GNSS) {
+            android.util.Log.i("AppState", "위치 출처 → 정밀 GNSS (${f.qualityLabel})")
+            carMessage("📡 정밀 GNSS 연결 — ${f.qualityLabel}")
+            com.navapp.auto.event.EventRecorder.onPhoneMessage?.invoke("📡 정밀 GNSS 로 기록합니다 (${f.qualityLabel})")
+        }
+        // 우리 진행 판정·웹 기록은 0.2초에 한 번이면 충분하다 (웹 화면이 10Hz 를 따라가느라 무거워지지 않게)
+        if (change != null || now - lastGnssUsedAt >= 200) {
+            lastGnssUsedAt = now
+            useLocation(loc)
+        }
+    }
+
+    /** 태블릿 GPS 측위 (LocationService) — 정밀 GNSS 가 살아 있으면 버린다 (모의 위치로 되돌아온 같은 값도) */
     fun onLocation(loc: Location, fromReplay: Boolean = false) {
+        if (!fromReplay && !positionSource.acceptPhone(SystemClock.elapsedRealtime())) return
+        useLocation(loc, fromReplay)
+    }
+
+    private fun useLocation(loc: Location, fromReplay: Boolean = false) {
         if (replay.active && !fromReplay) return   // 재생 중에는 실제 GPS 를 진행 판정에 쓰지 않는다
         location = loc
         drive.onFix(loc.toFix(), SystemClock.elapsedRealtime())
@@ -303,6 +364,15 @@ object AppState {
     private var lastSignature = ""
     private val ticker = object : Runnable {
         override fun run() {
+            // 정밀 GNSS 가 2초 넘게 끊겼으면 태블릿 GPS 로 — 모의 위치를 걷어 카카오 SDK 도 태블릿 GPS 를 받게 한다
+            if (positionSource.tick(SystemClock.elapsedRealtime()) == com.navapp.auto.gnss.PositionSource.Change.TO_PHONE) {
+                android.util.Log.i("AppState", "위치 출처 → 태블릿 GPS (정밀 GNSS 끊김)")
+                mock?.disable()
+                com.navapp.auto.location.LocationService.refresh(appContext)
+                carMessage("⚠️ 정밀 GNSS 끊김 — 태블릿 GPS 로 기록 (정밀 아님)")
+                com.navapp.auto.event.EventRecorder.onPhoneMessage?.invoke("⚠️ 정밀 GNSS 끊김 — 태블릿 GPS 로 기록합니다 (정밀 아님)")
+                notifyChanged()
+            }
             drive.onTick(SystemClock.elapsedRealtime())
             afterGuidance()
             // 확정 경로 만료 (TMAP 보관 24시간) — 안내 중이 아닐 때 해제한다 (달리는 도중 경로를 빼앗지 않는다)
@@ -368,6 +438,7 @@ object AppState {
 
     private fun output(u: Utterance) {
         val sp = speech ?: return
+        if (com.navapp.auto.event.EventRecorder.recording) return   // 📍 녹음 중 — 안내 음성이 마이크에 섞이지 않게 건너뛴다
         if (u.text == null) { sp.stop(); return }
         lastSpoken = u.text
         sp.speak(u.text)
@@ -453,6 +524,11 @@ object AppState {
             .putLong(KEY_SAVED_AT, System.currentTimeMillis())
             .apply()
     }
+
+    /** 📍 이벤트가 늘거나 바뀌었다 — 휴대폰 화면의 보낼 기록 수를 다시 센다 */
+    var eventsSeq = 0
+        private set
+    fun notifyEventsChanged() { eventsSeq++; notifyChanged() }
 
     /** 변경 알림은 늘 메인 스레드에서 보낸다 */
     fun addListener(l: () -> Unit) { listeners += l }

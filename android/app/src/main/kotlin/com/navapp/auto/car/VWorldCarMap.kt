@@ -191,6 +191,12 @@ class VWorldCarMap(
 
     /* ── 조작 ── */
 
+    /** 차량 화면 지도를 빠르게 두 번 탭 → 📍 기록 (Car API 5 이상 호스트만 클릭을 넘겨준다 — 실차 확인 필요) */
+    override fun onClick(x: Float, y: Float) {
+        if (com.navapp.auto.event.DoubleTapDetector.carClick(android.os.SystemClock.uptimeMillis()))
+            com.navapp.auto.event.EventRecorder.onButton(carContext)
+    }
+
     override fun onScroll(distanceX: Float, distanceY: Float) {
         following = false
         holdForGesture()

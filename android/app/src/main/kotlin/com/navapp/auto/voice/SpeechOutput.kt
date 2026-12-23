@@ -41,6 +41,9 @@ class SpeechOutput(context: Context, private val onStateChanged: () -> Unit) {
     @Volatile private var focusHeld = false
     private var seq = 0
     @Volatile private var lastId: String? = null
+    /** 말이 끝나면 부를 것 (utteranceId → 콜백) — 📍 이벤트 녹음은 "말씀하세요"가 끝난 뒤 시작한다 */
+    private val doneCallbacks = java.util.concurrent.ConcurrentHashMap<String, () -> Unit>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status ->
         state = if (status != TextToSpeech.SUCCESS) State.FAILED else setupKorean()
@@ -65,8 +68,9 @@ class SpeechOutput(context: Context, private val onStateChanged: () -> Unit) {
         }
     }
 
-    /** 말한다. 준비가 안 됐거나 오디오 포커스를 못 얻으면(통화 중 등) false */
-    fun speak(text: String): Boolean {
+    /** 말한다. 준비가 안 됐거나 오디오 포커스를 못 얻으면(통화 중 등) false.
+     *  onDone: 말이 끝나거나 끊기면 메인 스레드에서 한 번 (false 를 돌려줄 때는 부르지 않는다) */
+    fun speak(text: String, onDone: (() -> Unit)? = null): Boolean {
         if (state != State.READY) return false
         if (!focusHeld) {
             focusHeld = audio.requestAudioFocus(focus) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
@@ -75,7 +79,10 @@ class SpeechOutput(context: Context, private val onStateChanged: () -> Unit) {
         val id = "nav-${++seq}"
         lastId = id
         Log.i(TAG, "음성 안내: $text")
-        return tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+        if (onDone != null) doneCallbacks[id] = onDone
+        val ok = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == TextToSpeech.SUCCESS
+        if (!ok) doneCallbacks.remove(id)
+        return ok
     }
 
     /** 말하던 것과 대기 중인 것을 모두 멈춘다 (안내 종료·경로 이탈) */
@@ -91,6 +98,7 @@ class SpeechOutput(context: Context, private val onStateChanged: () -> Unit) {
 
     /** 마지막 안내가 끝났을 때만 포커스를 돌려준다 (QUEUE_FLUSH 로 끊긴 앞 안내의 onStop 은 무시) */
     private fun finished(id: String?) {
+        id?.let { doneCallbacks.remove(it) }?.let { cb -> main.post(cb) }
         if (id == lastId) releaseFocus()
     }
 

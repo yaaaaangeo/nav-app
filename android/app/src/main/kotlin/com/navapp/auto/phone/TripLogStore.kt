@@ -17,7 +17,8 @@ import java.io.File
  */
 class TripLogStore(private val file: File) {
 
-    private class Row(val id: String, val json: String)
+    /** vehicle: 기록한 차량 (웹이 행에 넣음). 예전 행은 "" — 어느 차량 것인지 모름 */
+    private class Row(val id: String, val json: String, val vehicle: String = "", val gps: Boolean = true)
 
     private val rows = ArrayList<Row>()
     private var loaded = false
@@ -35,7 +36,7 @@ class TripLogStore(private val file: File) {
             java.io.OutputStreamWriter(java.io.FileOutputStream(file, true), Charsets.UTF_8).buffered().also { out = it }
         }
         w.write(line); w.write("\n"); w.flush()
-        rows += Row(id, line)
+        rows += row(id, line)
         return true
     }
 
@@ -46,6 +47,20 @@ class TripLogStore(private val file: File) {
     }
 
     @Synchronized fun count(): Int { load(); return rows.size }
+
+    /** 이 차량의 기록 — 차량이 적히지 않은 예전 행도 넣는다 (예전처럼 지금 차량으로 본다) */
+    private fun mine(vehicle: String) = rows.filter { it.vehicle.isEmpty() || it.vehicle == vehicle }
+    /** 이 차량의 GPS 기록 수 — 로그아웃·GPS 끊김 표시 줄만 남아 있으면 0 (보낼 것이 없다) */
+    @Synchronized fun countFor(vehicle: String): Int { load(); return mine(vehicle).count { it.gps } }
+    @Synchronized fun allJsonFor(vehicle: String): String {
+        load()
+        return mine(vehicle).sortedBy { it.id }.joinToString(",", "[", "]") { it.json }
+    }
+    /** 차량별 남은 기록 수 (차량이 적힌 행만) — {"토레스 1호차": 120} */
+    @Synchronized fun pendingByVehicle(): Map<String, Int> {
+        load()
+        return rows.filter { it.vehicle.isNotEmpty() && it.gps }.groupingBy { it.vehicle }.eachCount()
+    }
 
     /** _id 가 upTo 이하인 기록을 지운다. 지운 개수 */
     @Synchronized fun deleteUpTo(upTo: String): Int {
@@ -84,12 +99,17 @@ class TripLogStore(private val file: File) {
         if (!file.exists() && tmp.exists()) tmp.renameTo(file)
         if (!file.exists()) return
         file.forEachLine { line ->
-            if (line.isNotBlank()) idOf(line)?.let { rows += Row(it, line) }   // 마지막 줄이 잘렸으면 건너뛴다
+            if (line.isNotBlank()) idOf(line)?.let { rows += row(it, line) }   // 마지막 줄이 잘렸으면 건너뛴다
         }
         // 쓰다가 꺼져 마지막 줄이 줄바꿈 없이 끝났으면 줄을 끊어 둔다 — 안 그러면 다음 행이 잘린 줄에 붙어 같이 버려진다
         val endsWithNewline = java.io.RandomAccessFile(file, "r").use { it.length() == 0L || run { it.seek(it.length() - 1); it.read() == '\n'.code } }
         if (!endsWithNewline) file.appendText("\n")
     }
+
+    private fun row(id: String, json: String): Row = try {
+        val o = JSONObject(json)
+        Row(id, json, o.optString("vehicle"), o.optString("type", "gps") == "gps")
+    } catch (_: Exception) { Row(id, json) }
 
     private fun idOf(json: String): String? = try {
         JSONObject(json).optString("_id").takeIf { it.isNotEmpty() }

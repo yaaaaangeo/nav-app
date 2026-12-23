@@ -27,6 +27,24 @@ class TripLogStoreTest {
         assertEquals(listOf("001"), ids(TripLogStore(f).allJson()))
     }
 
+    @Test fun `차량별로 세고 읽는다 — 다른 차량 기록은 섞이지 않고, 차량 없는 예전 행은 지금 차량으로`() {
+        val f = File(tmp.root, "log.jsonl")
+        val store = TripLogStore(f)
+        fun car(id: String, v: String) = JSONObject(row(id)).put("vehicle", v).toString()
+        store.append(row("001"))                       // 예전 행 (차량 없음)
+        store.append(car("002", "토레스 1호차")); store.append(car("003", "토레스 1호차"))
+        store.append(car("004", "아이오닉 1호차"))
+        assertEquals(3, store.countFor("토레스 1호차")); assertEquals(2, store.countFor("아이오닉 1호차"))
+        assertEquals(listOf("001", "004"), ids(store.allJsonFor("아이오닉 1호차")))
+        assertEquals(mapOf("토레스 1호차" to 2, "아이오닉 1호차" to 1), TripLogStore(f).pendingByVehicle())   // 다시 읽어도 같다
+        store.deleteIds(setOf("002", "003"))
+        assertEquals(0, store.pendingByVehicle()["토레스 1호차"] ?: 0)
+        // 로그아웃 표시 줄만 남으면 보낼 GPS 기록은 0
+        store.append(JSONObject().put("_id", "005").put("type", "logout").put("vehicle", "토레스 1호차").toString())
+        assertEquals(1, store.countFor("토레스 1호차"))   // 예전 행 001 (GPS) 만
+        assertEquals(null, store.pendingByVehicle()["토레스 1호차"])
+    }
+
     @Test fun `붙이고 읽기 — _id 순서, 내용 그대로`() {
         val s = TripLogStore(File(tmp.root, "log.jsonl"))
         s.append(row("1760100000002_b", "14:00:02"))

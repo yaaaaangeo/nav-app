@@ -27,7 +27,8 @@ const SCENARIOS = {
   강남: { a: { name: 'ㄹ자 그리드', legs: [] }, b: { name: 'M자 그리드', legs: [] }, c: { name: '링', legs: [] },
           d: { name: '링 역방향(우회전 위주)', legs: [] }, g: { name: '삼성동', legs: [], sector: [[0, 0], [0, 1], [1, 1]] },
           x: { name: '새 코스: A/B', legs: [] }, y: { legs: [] } },
-  시흥: { f: { name: '정왕2,3동', legs: [], sector: [[0, 0], [0, 1], [1, 1]] } },
+  시흥: { f: { name: '정왕2,3동', legs: [], sector: [[0, 0], [0, 1], [1, 1]] }, P: { name: '📌 확정 v1', locked: true, legs: [] } },
+  미정: { P: { name: '📌 확정 v1', locked: true, legs: [] } },
 };
 
 /** appMode·named: 앱 안(APK)·새 이름을 아는 APK */
@@ -36,6 +37,8 @@ function makeNamer({ vehicle = '토레스 3호차', loc = '강남', scKey = 'a',
     const APP_MODE = ${appMode};
     const APP_NAMED_TRIP_LOG = ${appMode && named};
     ${extractConst('TRIP_LOG_DEFAULT_LABEL')}
+    ${extractConst('TRIP_LOG_RECOMMENDED_LABEL')}
+    ${extractConst('PROJECT_EMPTY_REGION')}
     ${extractConst('COURSE_SHORT_NAMES')}
     const SCENARIOS = __sc;
     const vehicle = __v, loc = __loc, scKey = __key;
@@ -118,6 +121,11 @@ test('확정 경로(📌) — 그림 기호는 파일 이름에서 뺀다', () =
   assert.strictEqual(n.safeFileNamePart('📌 확정 v3'), '확정v3');
   assert.strictEqual(n.safeFileNamePart('강남 ⭐️ 코스🚗'), '강남코스');
   assert.strictEqual(n.safeFileNamePart('정왕2,3동'), '정왕2,3동', '한글·숫자·쉼표는 그대로');
+});
+
+test('확정 경로(추천 계획) — 추천주행, 지역 미정이면 지역을 빼고 아이오닉1호차_20261221_추천주행', () => {
+  assert.strictEqual(makeNamer({ vehicle: '아이오닉 1호차', loc: '미정', scKey: 'P' }).tripLogFileName('xlsx', AT), '아이오닉1호차_20261027_추천주행.xlsx');
+  assert.strictEqual(makeNamer({ loc: '시흥', scKey: 'P' }).driveContentLabel(), '시흥추천주행');
 });
 
 test('배선 — 엑셀과 빈 기록 알림은 같은 이름 규칙, 앱에는 tripLog 표시', () => {

@@ -31,9 +31,9 @@ const hv = (a, b) => {
 
 /* ── 전체 점검 ── */
 
-test('강남 고정경로 42구간 전체 주행 재생 — 화면·음성 모두 회전 안내가 빠지지 않는다', () => {
+test('강남 고정경로 56구간 전체 주행 재생 — 화면·음성 모두 회전 안내가 빠지지 않는다', () => {
   const r = audit(HTML, ROUTES);
-  assert.strictEqual(r.legs, 42);
+  assert.strictEqual(r.legs, 56);   // 42 + HD 교차로·바깥차선 14
   const bad = r.issues.filter(x => ['SCREEN_MISSING', 'VOICE_MISSING', 'VOICE_LATE', 'SCREEN_NO_DIRECTION'].includes(x.kind));
   assert.deepStrictEqual(bad.map(x => `${x.kind} ${x.legId} ${x.atM}m ${x.detail}`), []);
 });
